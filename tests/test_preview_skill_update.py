@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +53,7 @@ class UpdatePreviewTests(unittest.TestCase):
         approval = install_skill.stage(REPO, CURRENT, SOURCE, self.project, original, fetch=fixture)
         self.assertEqual(self.live, install_skill.apply(original, approval, self.project, fetch=fixture))
         self.receipt_id = receipts.record(self.project, original, approval)["receipt_id"]
+        self.old_approval = approval
         original.unlink()  # update preview needs the retained receipt, not the old review
         self.next_path, self.next_id = self.proposal()
 
@@ -62,13 +64,28 @@ class UpdatePreviewTests(unittest.TestCase):
                                         fetch=lambda *_: (text, license_name, license_text))
         return review, review_id
 
-    def cli(self, *, review=None, retained=None, show_diff=False):
+    def retained_review(self):
+        path, approval = self.proposal(commit=CURRENT, text=MARKER, filename="retained-old.json")
+        self.assertEqual(self.old_approval, approval)
+        return path, approval
+
+    def replace_receipt_for_fixture(self, **fields):
+        plan = json.loads(self.receipt.read_bytes())
+        plan.update(fields)
+        content = install_skill.canonical(plan)
+        self.receipt.write_bytes(content)
+        return hashlib.sha256(content).hexdigest()
+
+    def cli(self, *, review=None, retained=None, show_diff=False, rollback=None, extra=()):
         review, review_id = review if review is not None else (self.next_path, self.next_id)
         args = ["--project", str(self.project), "--skill", SKILL,
                 "--receipt-id", retained if retained is not None else self.receipt_id,
                 "--review", str(review), "--review-id", review_id]
         if show_diff:
             args.append("--show-diff")
+        if rollback is not None:
+            args.extend(("--rollback-review", str(rollback[0]), "--rollback-review-id", rollback[1]))
+        args.extend(extra)
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             code = update.main(args)
@@ -85,6 +102,7 @@ class UpdatePreviewTests(unittest.TestCase):
         report = json.loads(output)
         self.assertEqual("project-skill-update-preview-v1", report["format"])
         self.assertEqual("changes", report["status"])
+        self.assertNotIn("rollback_input", report)
         self.assertTrue(report["source_pin_changed"])
         self.assertEqual(self.receipt_id, report["receipt_id"])
         self.assertEqual(self.next_id, report["proposed_review_id"])
@@ -205,6 +223,182 @@ class UpdatePreviewTests(unittest.TestCase):
         rc, output, err = self.cli(review=candidate, show_diff=True)
         self.assertEqual((1, ""), (rc, output))
         self.assertIn("line limit", err)
+
+
+    def test_exact_retained_rollback_bytes_add_metadata_without_writes_or_activation(self):
+        old = self.retained_review()
+        before = self.snapshots()
+        existing = json.loads(self.cli()[1])
+        with patch.object(verify_skill, "_read_regular", wraps=verify_skill._read_regular) as read:
+            rc, output, err = self.cli(rollback=old)
+        self.assertEqual((0, ""), (rc, err))
+        report = json.loads(output)
+        self.assertEqual({"status": "verified_local_review_bytes", "review_id": old[1],
+                          "rollback_enabled": False}, report.pop("rollback_input"))
+        self.assertEqual(existing, report)
+        self.assertCountEqual([self.receipt, self.next_path, old[0], self.live / "SKILL.md", self.live / "LICENSE.md"],
+                              [call.args[0] for call in read.call_args_list])
+        for hidden in (old[0].name, "Draft.", "Fictional license", str(self.project)):
+            self.assertNotIn(hidden, output)
+        self.assertEqual(before, self.snapshots())
+
+    def test_rollback_path_and_id_must_be_supplied_together(self):
+        old = self.retained_review()
+        before = self.snapshots()
+        with patch.object(update, "preview") as preview:
+            for extra in (("--rollback-review", str(old[0])), ("--rollback-review-id", old[1])):
+                with self.subTest(extra=extra), self.assertRaises(SystemExit) as rejected:
+                    self.cli(extra=extra)
+                self.assertEqual(2, rejected.exception.code)
+            preview.assert_not_called()
+        for kwargs in ({"rollback_review": old[0]}, {"rollback_review_id": old[1]}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(update.UpdatePreviewError):
+                update.preview(self.project, SKILL, self.receipt_id, self.next_path, self.next_id, **kwargs)
+        self.assertEqual(before, self.snapshots())
+
+    def test_mismatched_old_review_or_id_never_reaches_the_installed_slot(self):
+        old = self.retained_review()
+        before = self.snapshots()
+        with patch.object(verify_skill, "_inspect_install") as inspect:
+            for pair in ((self.next_path, self.next_id), (old[0], "0" * 64), (self.next_path, old[1])):
+                with self.subTest(pair=pair):
+                    rc, output, err = self.cli(rollback=pair)
+                    self.assertEqual((1, ""), (rc, output))
+                    self.assertIn("review ID", err)
+            inspect.assert_not_called()
+        self.assertEqual(before, self.snapshots())
+
+    def test_rollback_review_must_be_for_the_current_checkout(self):
+        other = self.workspace / "other fictional checkout"
+        other.mkdir()
+        old = self.proposal(commit=CURRENT, text=MARKER, project=other, filename="other-old.json")
+        retained = self.replace_receipt_for_fixture(approval_id=old[1])
+        before = self.snapshots()
+        with patch.object(verify_skill, "_inspect_install") as inspect:
+            rc, output, err = self.cli(rollback=old, retained=retained)
+            self.assertEqual((1, ""), (rc, output))
+            self.assertIn("different local project", err)
+            inspect.assert_not_called()
+        self.assertEqual(before, self.snapshots())
+
+    def test_receipt_source_and_both_fingerprints_must_match_the_original_review(self):
+        old = self.retained_review()
+        original = self.receipt.read_bytes()
+        receipt = json.loads(original)
+        cases = [
+            ({"source": {**receipt["source"], "commit": "c" * 40}}, "exact skill and source pin"),
+            ({"files": {**receipt["files"], "LICENSE.md": fingerprint("Wrong fictional license")}},
+             "files do not match"),
+        ]
+        with patch.object(verify_skill, "_inspect_install") as inspect:
+            for changes, message in cases:
+                with self.subTest(message=message):
+                    self.receipt.write_bytes(original)
+                    retained = self.replace_receipt_for_fixture(**changes)
+                    before = self.snapshots()
+                    rc, output, err = self.cli(rollback=old, retained=retained)
+                    self.assertEqual((1, ""), (rc, output))
+                    self.assertIn(message, err)
+                    self.assertEqual(before, self.snapshots())
+            inspect.assert_not_called()
+
+    def test_changed_retained_review_or_missing_license_never_supplies_evidence(self):
+        old = self.retained_review()
+        original = old[0].read_bytes()
+        for field, replacement in (("markdown", EDITED), ("license_text", "Changed fictional license."),
+                                   ("license_text", None)):
+            with self.subTest(field=field, replacement=replacement):
+                plan = json.loads(original)
+                if replacement is None:
+                    del plan[field]
+                else:
+                    plan[field] = replacement
+                old[0].write_bytes(install_skill.canonical(plan))
+                before = self.snapshots()
+                rc, output, err = self.cli(rollback=old)
+                self.assertEqual((1, ""), (rc, output))
+                self.assertIn("review ID", err)
+                self.assertEqual(before, self.snapshots())
+
+    def test_changed_live_bytes_or_incomplete_live_slot_refuse_even_with_old_review(self):
+        old = self.retained_review()
+        for name, contents in (("SKILL.md", MARKER), ("LICENSE.md", LICENSE)):
+            target = self.live / name
+            for action in ("modify", "remove"):
+                with self.subTest(name=name, action=action):
+                    if action == "modify":
+                        target.write_bytes(b"changed fictional fixture")
+                    else:
+                        target.unlink()
+                    before = self.snapshots()
+                    rc, output, err = self.cli(rollback=old)
+                    self.assertEqual((1, ""), (rc, output))
+                    self.assertIn("status is drift", err)
+                    self.assertEqual(before, self.snapshots())
+                    target.write_bytes(contents.encode("utf-8"))
+
+    def test_rollback_review_rejects_project_directory_identity_at_any_ancestor(self):
+        old_path, old_id = self.retained_review()
+        outside = self.workspace / "separate folder"
+        nested = outside / "reviews"
+        nested.mkdir(parents=True)
+        path = old_path.rename(nested / old_path.name)
+        original_identity = update._directory_identity
+        checkout = original_identity(self.project)
+
+        def same_directory(directory):
+            return checkout if directory == outside else original_identity(directory)
+
+        before = self.snapshots()
+        with patch.object(update, "_directory_identity", side_effect=same_directory), \
+                patch.object(verify_skill, "_read_regular", wraps=verify_skill._read_regular) as read:
+            rc, output, err = self.cli(rollback=(path, old_id))
+        self.assertEqual((1, ""), (rc, output))
+        self.assertIn("outside the target project", err)
+        self.assertNotIn(path, [call.args[0] for call in read.call_args_list])
+        self.assertEqual(before, self.snapshots())
+
+    def test_rollback_review_refuses_unavailable_directory_identity(self):
+        old = self.retained_review()
+        original_lstat = verify_skill._lstat
+        normal = original_lstat(old[0].parent)
+
+        def no_identity(path):
+            if path == old[0].parent:
+                return SimpleNamespace(st_mode=normal.st_mode, st_dev=normal.st_dev, st_ino=0)
+            return original_lstat(path)
+
+        before = self.snapshots()
+        with patch.object(verify_skill, "_lstat", side_effect=no_identity), \
+                patch.object(verify_skill, "_read_regular", wraps=verify_skill._read_regular) as read:
+            rc, output, err = self.cli(rollback=old)
+        self.assertEqual((1, ""), (rc, output))
+        self.assertIn("directory identity", err)
+        self.assertNotIn(old[0], [call.args[0] for call in read.call_args_list])
+        self.assertEqual(before, self.snapshots())
+
+    def test_hardlinked_rollback_review_is_not_admitted(self):
+        old = self.retained_review()
+        alias = self.workspace / "old-review-hardlink.json"
+        os.link(old[0], alias)
+        before = self.snapshots()
+        rc, output, err = self.cli(rollback=(alias, old[1]))
+        self.assertEqual((1, ""), (rc, output))
+        self.assertIn("single-link", err)
+        self.assertEqual(before, self.snapshots())
+
+    def test_symlinked_rollback_review_is_not_followed(self):
+        old = self.retained_review()
+        alias = self.workspace / "old-review-symlink.json"
+        try:
+            alias.symlink_to(old[0])
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this test filesystem")
+        before = self.snapshots()
+        rc, output, err = self.cli(rollback=(alias, old[1]))
+        self.assertEqual((1, ""), (rc, output))
+        self.assertIn("links and reparse", err)
+        self.assertEqual(before, self.snapshots())
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ if __name__ == "__main__":
 import argparse
 from difflib import unified_diff
 import json
+import stat
 
 from install_skill import InstallError, raw_text
 import skill_receipts as receipts
@@ -55,7 +56,45 @@ def _fingerprint(data):
     return None if data is None else {"size": len(data), "sha256": receipts._sha256(data)}
 
 
-def preview(project, skill, receipt_id, review, review_id, *, show_diff=False):
+def _directory_identity(directory):
+    info = verifier._lstat(directory)
+    if not stat.S_ISDIR(info.st_mode) or not info.st_dev or not info.st_ino:
+        raise UpdatePreviewError("cannot establish a local directory identity for the rollback review")
+    return info.st_dev, info.st_ino
+
+
+def _retained_review_path(root, review):
+    path = verifier._local_path(review)
+    # Reject links before resolving names. A short Windows name or a spelling on
+    # a case-insensitive volume can refer to the checkout without being a link.
+    verifier._directory(path.parent)
+    physical = verifier._local_path(path.parent.resolve(strict=True))
+    verifier._directory(physical)
+    checkout = _directory_identity(root)
+    for parent in (physical, *physical.parents):
+        if _directory_identity(parent) == checkout:
+            raise UpdatePreviewError("keep the rollback review outside the target project")
+    return path
+
+
+def _rollback_files(root, skill, receipt, review, review_id):
+    if review_id != receipt["approval_id"]:
+        raise UpdatePreviewError("rollback review ID must match the current receipt's original approval ID")
+    path = _retained_review_path(root, review)
+    plan, name = verifier._approved_review(path, review_id, root)
+    pin = {key: plan[key] for key in ("repository", "commit", "path")}
+    if name != skill or pin != receipt["source"]:
+        raise UpdatePreviewError("rollback review must name the receipt's exact skill and source pin")
+    files = verifier._review_files(plan)
+    if {key: _fingerprint(value) for key, value in files.items()} != receipt["files"]:
+        raise UpdatePreviewError("rollback review files do not match the current receipt")
+    return files
+
+
+def preview(project, skill, receipt_id, review, review_id, *, show_diff=False,
+            rollback_review=None, rollback_review_id=None):
+    if (rollback_review is None) != (rollback_review_id is None):
+        raise UpdatePreviewError("provide both the rollback review path and its original review ID")
     root = verifier._project_path(project)
     old, retained = receipts._selected_receipt(root, skill, receipt_id)
     plan, name = verifier._approved_review(verifier._local_path(review), review_id, root)
@@ -67,6 +106,8 @@ def preview(project, skill, receipt_id, review, review_id, *, show_diff=False):
     proposed = verifier._review_files(plan)
     installed = {}
     fingerprints = old["files"]
+    rollback_files = (None if rollback_review is None else
+                      _rollback_files(root, skill, old, rollback_review, rollback_review_id))
 
     def match_and_capture(filename, contents):
         if receipts._sha256(contents) != fingerprints[filename]["sha256"]:
@@ -79,6 +120,8 @@ def preview(project, skill, receipt_id, review, review_id, *, show_diff=False):
                                        match_and_capture)["status"]
     if status != "match":
         raise UpdatePreviewError(f"installed skill status is {status}; check the receipt before comparing")
+    if rollback_files is not None and rollback_files != installed:
+        raise UpdatePreviewError("rollback review does not match the exact installed Markdown and license")
     changed = installed != proposed
     pin_changed = current_source["commit"] != proposed_source["commit"]
     if changed and not pin_changed:
@@ -100,9 +143,13 @@ def preview(project, skill, receipt_id, review, review_id, *, show_diff=False):
             item["diff"] = _diff(filename, before, after)
         files[filename] = item
 
-    return {"format": "project-skill-update-preview-v1", "status": "changes" if changed else "same_files",
-            "skill": skill, "receipt_id": retained, "proposed_review_id": review_id, "source_pin_changed": pin_changed,
-            "current_source": current_source, "proposed_source": proposed_source, "files": files}
+    result = {"format": "project-skill-update-preview-v1", "status": "changes" if changed else "same_files",
+              "skill": skill, "receipt_id": retained, "proposed_review_id": review_id, "source_pin_changed": pin_changed,
+              "current_source": current_source, "proposed_source": proposed_source, "files": files}
+    if rollback_files is not None:
+        result["rollback_input"] = {"status": "verified_local_review_bytes", "review_id": rollback_review_id,
+                                    "rollback_enabled": False}
+    return result
 
 
 def main(argv=None):
@@ -113,10 +160,15 @@ def main(argv=None):
     parser.add_argument("--review", required=True, help="already-prepared candidate review for this local checkout")
     parser.add_argument("--review-id", required=True, help="exact ID from the candidate review; not approval to install")
     parser.add_argument("--show-diff", action="store_true", help="include changed file text as escaped JSON diff lines")
+    parser.add_argument("--rollback-review", help="retained original review outside this project; read-only check")
+    parser.add_argument("--rollback-review-id", help="separately retained original review ID, not a rollback approval")
     args = parser.parse_args(argv)
+    if (args.rollback_review is None) != (args.rollback_review_id is None):
+        parser.error("--rollback-review and --rollback-review-id must be provided together")
     try:
         result = preview(args.project, args.skill, args.receipt_id, args.review, args.review_id,
-                         show_diff=args.show_diff)
+                         show_diff=args.show_diff, rollback_review=args.rollback_review,
+                         rollback_review_id=args.rollback_review_id)
     except (UpdatePreviewError, receipts.ReceiptError, verifier.VerificationError) as error:
         print(f"Update preview stopped: {error}", file=sys.stderr)
         return 1
