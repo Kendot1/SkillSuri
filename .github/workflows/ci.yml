@@ -1,0 +1,60 @@
+name: Offline regression tests
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: "${{ matrix.os }} / Python ${{ matrix.python }}"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            python: '3.9.25'
+          - os: windows-2025
+            # This is the last official 3.9 Windows x64 build in setup-python.
+            python: '3.9.13'
+          - os: ubuntu-24.04
+            python: '3.13'
+          - os: windows-2025
+            python: '3.13'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Run offline fixtures
+        shell: python
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          import sys
+          import unittest
+          from pathlib import Path
+
+          def block_external_calls(event, _args):
+              if event.startswith("socket.") or event in {
+                  "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn",
+              }:
+                  raise AssertionError(f"Offline fixture attempted {event}")
+
+          sys.addaudithook(block_external_calls)
+          sys.path.insert(0, str(Path.cwd()))
+          suite = unittest.defaultTestLoader.discover("tests")
+          if not suite.countTestCases():
+              raise SystemExit("No offline tests discovered")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(0 if result.wasSuccessful() else 1)

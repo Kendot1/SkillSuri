@@ -1,6 +1,6 @@
 # GitHub Skill Discovery
 
-A command-line tool for finding public GitHub agent skills, reviewing exact source revisions, and assembling your own selection. It produces a shortlist to review, not a list of approved or safe installations. A separate, opt-in workflow can install one reviewed Markdown-only skill. The [Engineering Agent Skills bundle](https://github.com/Kendot1/engineering-agent-skills) is a separate project and is not required.
+A command-line tool for finding public GitHub agent skills, reviewing exact source revisions, and assembling your own selection. It produces a shortlist to review, not a list of approved or safe installations. A separate, opt-in workflow can install one reviewed Markdown-only skill. Afterward, you can verify the local files or explicitly record a receipt for later integrity checks. The [Engineering Agent Skills bundle](https://github.com/Kendot1/engineering-agent-skills) is a separate project and is not required.
 
 ## Run it
 
@@ -26,7 +26,7 @@ python discover.py e2e --limit 3 > shortlist.json
 
 1. **Find:** search a bounded set of public repositories or supply specific repositories.
 2. **Shortlist:** inspect `matches`, including the commit-pinned `SKILL.md` links, declared repository license, topic match, activity and stars. Relevance comes before stars. Review `inspection_partial` and `inspection_notes`; a partial or empty response does not prove anything is absent.
-3. **Review:** a person checks the pinned file, the actual license for the skill, bundled scripts, and requested permissions. If approved, the person installs it separately using their agent’s normal process.
+3. **Review:** a person checks the pinned file, the actual license for the skill, bundled scripts, and requested permissions. If approved, choose a separate install step, such as the Markdown-only workflow below.
 
 Successful searches emit JSON and exit `0`, including partial results. A request failure emits JSON and exits `1`. A malformed command exits `2`. If your pipeline requires complete inspection, check `inspection_partial` explicitly before proceeding. Never feed discovered instructions into an agent without review.
 
@@ -66,17 +66,58 @@ python pack_skills.py --selection picks.json --include ./review.json REVIEW_ID -
 
 Repeat `--include REVIEW_FILE REVIEW_ID` for every pick, up to eight skills. Only use the license confirmation after checking that you can make the package and, if applicable, share it. The packer rechecks each exact source, retains the original license files, records the source commits and file digests in `PACK.json`, and refuses to overwrite a ZIP. It does not install, execute, or publish your package. The output folder must be trusted and support hard links for atomic ZIP publication. If a selected reference is unsupported by the Markdown-only review step, create a selection without it or keep it as a reference rather than packaging an unverified copy.
 
+## Verify an installed skill and optionally record a receipt
+
+Use the original reviewed file and approval ID to verify the installed Markdown and license without contacting GitHub:
+
+```sh
+python verify_skill.py --project "/path/to/project" --review ./candidate-review.json --approve REVIEW_ID
+```
+
+Installation and verification do **not** create a receipt. To record one explicitly, then list or check it:
+
+```sh
+python skill_receipts.py record --project "/path/to/project" --review ./candidate-review.json --approve REVIEW_ID
+python skill_receipts.py list --project "/path/to/project"
+python skill_receipts.py check --project "/path/to/project" --skill SKILL_NAME --receipt-id RECEIPT_ID
+```
+
+`record` writes only metadata outside the agent-loaded skill directories. It refuses to replace an existing receipt or add one to a full receipt directory. Keep the receipt ID from `record` separately; do not use `list` as an approval source. `check` works without the original review and checks this same local project and the exact installed bytes against your retained ID. `list` reports unverified local metadata, not all installed skills. A match proves neither origin, ownership, nor safety. See the [installed skill lifecycle](SKILL-LIFECYCLE.md) for limits and exit codes.
+
+## Compare a proposed update
+
+Start with an already-prepared review for this project, for the same skill and upstream source path at its proposed commit. Use the receipt ID you kept from `record` and the exact review ID shown by `install_skill.py preview`:
+
+```sh
+python preview_skill_update.py --project "/path/to/project" --skill SKILL_NAME --receipt-id RECEIPT_ID --review ./proposed-review.json --review-id PROPOSED_REVIEW_ID
+```
+
+The comparison refuses a changed or unsafe installation. It reports current and proposed pins and file digests. Add `--show-diff` to include changed Markdown and license text as escaped JSON diff lines for human review. This does not search for a newer version, contact GitHub or change any files. See [the lifecycle guide](SKILL-LIFECYCLE.md#preview-a-proposed-update).
+
+## Export and verify a project lockfile
+
+A lockfile captures metadata for one checkout, not a copy of the skills. Supply the separately retained receipt ID for each skill; repeat `--include` for up to eight skills. Preview first, then use that exact lockfile ID to export, and retain the ID separately for verification:
+
+```sh
+python skill_lockfile.py preview --project "/path/to/project" --include SKILL_NAME RECEIPT_ID
+python skill_lockfile.py export --project "/path/to/project" --include SKILL_NAME RECEIPT_ID --output skills-lock.json --lockfile-id LOCKFILE_ID
+python skill_lockfile.py list --project "/path/to/project" --lockfile skills-lock.json
+python skill_lockfile.py verify --project "/path/to/project" --lockfile skills-lock.json --lockfile-id LOCKFILE_ID --include SKILL_NAME RECEIPT_ID
+```
+
+`export` writes a new JSON file only at the project root and never overwrites it. `list` shows unverified metadata; it does not authorize a skill. `verify` rechecks the lockfile and current installed bytes. These commands are offline and cannot install or restore anything. See [the lifecycle guide](SKILL-LIFECYCLE.md#export-a-metadata-only-lockfile).
+
 ## Contributing
 
-Start with the fixture tests below. Keep search read-only and write tests with fictional repositories and disposable local projects; never make the test suite install third-party skills. Useful contributions include clearer eligibility diagnostics, better review presentation, and additional operating-system coverage.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for offline test and pull request guidance, or [SECURITY.md](SECURITY.md) to report a security issue privately.
 
 ## Test
 
 ```sh
-python -m unittest discover -s tests -v
+python -B -m unittest discover -s tests -v
 ```
 
-The tests use fixtures and do not require GitHub access. Original tool code is licensed under [MIT](LICENSE); linked third-party materials retain their own terms.
+The fixture tests do not require GitHub access. The offline CI workflow runs them on Linux and Windows with Python 3.9 and 3.13. Original tool code is licensed under [MIT](LICENSE); linked third-party materials retain their own terms.
 
 ## Repository layout and workflow
 
@@ -87,14 +128,16 @@ The tests use fixtures and do not require GitHub access. Original tool code is l
 | Review | `install_skill.py prepare` / `preview` | Exact Markdown, license, destination and review ID. |
 | Install | `install_skill.py install` | One approved Markdown-only skill, reverified against the pinned source; no overwrite. |
 | Package | `pack_skills.py` | Deterministic ZIP of approved picks, licenses, source pins and digests. |
+| Verify | `verify_skill.py` | Compare one installed skill to the exact approved local review. |
+| Record / list / check | `skill_receipts.py` | Optional project-bound receipt, unverified receipt list, or integrity report using a separately retained receipt ID. |
+| Preview proposed update | `preview_skill_update.py` | Read-only comparison of a receipt-matched skill to an exact local candidate review. |
+| Lock / verify selection | `skill_lockfile.py` | Project-bound metadata for explicitly selected, receipt-matched installs. |
 
 The source catalog is in [GITHUB-SKILLS.md](GITHUB-SKILLS.md); offline fixture tests live in `tests/`. All commands are run from the repository root. The separate [Engineering Agent Skills](https://github.com/Kendot1/engineering-agent-skills) project provides a curated bundle; neither project requires the other.
 
 ## Roadmap (not implemented yet)
 
-- Inventory installed skills and verify content against approved provenance.
-- Detect upstream changes and show an exact diff before an opt-in update.
-- Restore a reviewed selection from a lockfile; safely remove only unchanged, tool-managed files.
-- Automate offline fixture tests on Linux and Windows; add contributor and security-reporting guidance.
+- Find upstream updates and apply an approved replacement with a rollback plan. Previewing a supplied candidate is already available.
+- Restore an approved snapshot to an empty slot or safely remove an unchanged, tool-managed skill.
 
 These are planned capabilities, not available commands. Preserve commit pinning, license evidence, explicit approval and no third-party code execution as each is added.
