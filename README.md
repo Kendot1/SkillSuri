@@ -77,3 +77,24 @@ python -m unittest discover -s tests -v
 ```
 
 The tests use fixtures and do not require GitHub access. Original tool code is licensed under [MIT](LICENSE); linked third-party materials retain their own terms.
+
+## Repository layout and workflow
+
+| Stage | Entry point | Output |
+| --- | --- | --- |
+| Discover | `discover.py` | Bounded GitHub shortlist with source evidence. |
+| Select | `picker.py` | Interactive choices saved as commit-pinned JSON. |
+| Review | `install_skill.py prepare` / `preview` | Exact Markdown, license, destination and review ID. |
+| Install | `install_skill.py install` | One approved Markdown-only skill, reverified against the pinned source; no overwrite. |
+| Package | `pack_skills.py` | Deterministic ZIP of approved picks, licenses, source pins and digests. |
+
+The source catalog is in [GITHUB-SKILLS.md](GITHUB-SKILLS.md); offline fixture tests live in `tests/`. All commands are run from the repository root. The separate [Engineering Agent Skills](https://github.com/Kendot1/engineering-agent-skills) project provides a curated bundle; neither project requires the other.
+
+## Roadmap (not implemented yet)
+
+- Inventory installed skills and verify content against approved provenance.
+- Detect upstream changes and show an exact diff before an opt-in update.
+- Restore a reviewed selection from a lockfile; safely remove only unchanged, tool-managed files.
+- Automate offline fixture tests on Linux and Windows; add contributor and security-reporting guidance.
+
+These are planned capabilities, not available commands. Preserve commit pinning, license evidence, explicit approval and no third-party code execution as each is added.
