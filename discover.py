@@ -106,6 +106,16 @@ def safe_path(path):
             all(part not in {"", ".", ".."} for part in path.split("/")))
 
 
+def skill_frontmatter(text):
+    """Read only frontmatter bounded by complete LF or CRLF delimiter lines."""
+    text = text.replace("\r\n", "\n")
+    opening = "---\n"
+    if not text.startswith(opening):
+        return None
+    end = text.find("\n" + opening, len(opening) - 1)
+    return text[len(opening):end + 1] if end != -1 else None
+
+
 def marker_name(blob, sha):
     """Recognize common frontmatter, not the full Agent Skills specification."""
     if blob.get("sha") != sha or blob.get("encoding") != "base64":
@@ -117,7 +127,7 @@ def marker_name(blob, sha):
         return None
     try:
         raw = base64.b64decode("".join(encoded.split()), validate=True)
-        text = raw.decode("utf-8").replace("\r\n", "\n")
+        text = raw.decode("utf-8")
     except (binascii.Error, UnicodeError):
         return None
     if len(raw) != blob["size"]:
@@ -126,14 +136,14 @@ def marker_name(blob, sha):
     digest = hashlib.sha1(git_bytes, usedforsecurity=False) if len(sha) == 40 else hashlib.sha256(git_bytes)
     if digest.hexdigest() != sha:
         return None
-    parts = text.split("---\n", 2)
-    if len(parts) != 3 or parts[0] or len(parts[1]) > 8192:
+    frontmatter = skill_frontmatter(text)
+    if frontmatter is None or len(frontmatter) > 8192:
         return None
-    if any(len(re.findall(rf"(?m)^{key}[ \t]*:", parts[1])) != 1
+    if any(len(re.findall(rf"(?m)^{key}[ \t]*:", frontmatter)) != 1
            for key in ("name", "description")):
         return None
-    names = re.findall(r"(?m)^name: *([a-z0-9-]+) *$", parts[1])
-    descriptions = re.findall(r"(?m)^description: *([^\n]*)(?:\n|$)", parts[1])
+    names = re.findall(r"(?m)^name: *([a-z0-9-]+) *$", frontmatter)
+    descriptions = re.findall(r"(?m)^description: *([^\n]*)(?:\n|$)", frontmatter)
     if len(names) != 1 or len(descriptions) != 1:
         return None
     desc = descriptions[0].strip()
@@ -142,10 +152,10 @@ def marker_name(blob, sha):
         desc[0] in {"&", "*", "!", "{", "[", "#"}):
         return None
     if desc in {">", "|", ">-", "|-", ">+", "|+"} and not re.search(
-        r"(?m)^description: *[>|][+-]? *\n +\S", parts[1],
+        r"(?m)^description: *[>|][+-]? *\n +\S", frontmatter,
     ):
         return None
-    if EXCLUDE.search(words(parts[1])):
+    if EXCLUDE.search(words(frontmatter)):
         return None
     return names[0]
 

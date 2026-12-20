@@ -13,7 +13,10 @@ import sys
 import tempfile
 import unicodedata
 
-from discover import BLOB_LIMIT, EXCLUDE, GitHub, InspectionError, RateLimit, REPO, SHA, marker_name
+from discover import (
+    BLOB_LIMIT, EXCLUDE, GitHub, InspectionError, RateLimit, REPO, SHA, marker_name,
+    skill_frontmatter,
+)
 
 MAX_PLAN = BLOB_LIMIT * 12
 LICENSES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
@@ -69,8 +72,8 @@ def check_markdown(raw, name):
     blob = {"sha": sha, "encoding": "base64", "size": len(raw),
             "content": base64.b64encode(raw).decode("ascii")}
     text = raw.decode()
-    frontmatter = text.replace("\r\n", "\n").split("---\n", 2)
-    fields = frontmatter[1].splitlines() if len(frontmatter) == 3 else []
+    frontmatter = skill_frontmatter(text)
+    fields = frontmatter.splitlines() if frontmatter is not None else []
     simple = (len(fields) == 2
               and all(re.fullmatch(r"(?:name|description): [^\r\n]+", line) for line in fields))
     if not simple or marker_name(blob, sha) != name or EXCLUDE.search(text):
