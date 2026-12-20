@@ -1,0 +1,75 @@
+# Installed skill lifecycle
+
+The picker records **candidate pins**. The installer prepares a **project-bound review**, and a person approves the exact review ID before installing it. A ZIP from the packer is a transport artifact; neither a selection nor a pack proves what is installed.
+
+## Check an installed skill
+
+Keep the original review outside the project and keep its approved ID separately:
+
+```sh
+python verify_skill.py --project "/path/to/project" --review ./candidate-review.json --approve REVIEW_ID
+```
+
+This compares the exact installed `SKILL.md` and same-folder license bytes with that approved local review. It checks the canonical review, approval ID and project binding before inspecting `.agents/skills`. The source shown is the review's pinned repository, commit and path; the verifier does not re-fetch or authenticate the remote. It creates no receipt, reads no credentials, makes no GitHub or other network request, and does not install, run, replace or remove a skill. It cannot tell who originally put matching bytes there or certify the instructions as safe.
+
+The JSON report describes one requested skill:
+
+- `match` (exit `0`): both exact files match and no extra or unsafe target entry was found. Ordinary siblings may still be listed as `foreign`; their names and entry types are inventoried, but their contents and trust are not checked.
+- `drift` (exit `1`): the requested skill has `missing`, `altered` or `extra` entries. Paths in these lists are relative to its skill folder.
+- `unsafe` (exit `1`): an entry is unsafe to follow, read or accept, such as a link, reparse point, multiply linked file or unexpected file type. In `unsafe`, `.` denotes the requested skill folder itself. An unsafe direct sibling is flagged in `foreign` and also fails verification. Extra directories are not traversed.
+- Invalid/changed approvals, the wrong project, unsafe ancestor paths, unreadable files or incomplete inventory stop with an error (exit `1` and no result JSON). An invalid CLI invocation exits `2`.
+
+Use a trusted local filesystem and stop concurrent edits while checking it. The verifier refuses Windows UNC and mapped network paths, checks ancestors and entries without intentionally following links, and checks opened file identity, but it is not a filesystem sandbox or a race-proof snapshot. It examines at most 512 direct entries in each inspected directory and does not audit other skill roots, nested contents of unreviewed folders, OS metadata or alternate streams.
+
+## Optionally record and check a local receipt
+
+Installing or verifying a skill does not create a receipt. When you want a local record, explicitly run `record` with your original review and approval ID, then retain the returned receipt ID outside the project. The file is not a signed record or a backup. Keep the approved review separately if you may need its content later.
+
+```sh
+python skill_receipts.py record --project "/path/to/project" --review ./candidate-review.json --approve REVIEW_ID
+python skill_receipts.py list --project "/path/to/project"
+python skill_receipts.py check --project "/path/to/project" --skill SKILL_NAME --receipt-id RECEIPT_ID
+```
+
+- **`record`** requires an exact match to the approved local review. It creates `.agents/skill-receipts/<name>.json` only on request, not under `.agents/skills/`. The receipt contains the normalized absolute project path's digest, the skill name, review ID, source pin, expected file sizes and digests, not the original path or file contents. It refuses overwrites and requires hard links for publication; a failed write can leave an empty receipt directory. It does not prove who installed matching files or grant permission to update or remove them.
+- **`list`** reads the project's receipt directory only, not installed skills. Its `receipts`, `invalid`, and `other` entries are unverified local metadata. A valid-looking receipt or an ID shown by `list` is not evidence of approval. Exit `0` means no invalid receipt entries were reported, not that anything is installed or trusted. An invalid receipt is reported with exit `1`.
+- **`check`** first requires the same normalized absolute project path and the original receipt ID, retained separately. Moving or renaming the checkout can invalidate the project binding. The ID is a digest of canonical receipt bytes, not a signature or proof of ownership. Without the original review, it compares the installed files to the saved expected sizes and digests. It reports `match` (exit `0`), `drift` or `unsafe` (exit `1`) with the same scope as `verify_skill.py`.
+
+A successful `record` exits `0`. Receipt operations stop on inaccessible or unsafe ancestor paths, and `check` stops on a malformed or mismatched receipt, with exit `1` and no result JSON. Invalid CLI usage exits `2`. Aside from explicit `record`, the commands are read-only. They do not contact GitHub, read credentials, or execute, install, update, restore, or remove skills. Receipt operations allow at most 512 direct entries in the receipt directory, counting unrelated files. `record` rejects a new receipt if the directory is already full. Do not run overlapping `record` calls or allow other changes during an operation: hard-link publication prevents overwriting a filename, but does not lock the directory or reserve capacity. Integrity checks do not authenticate publishers, certify licensing or safety, or determine who controls the local directory.
+
+## Preview a proposed update
+
+Use a separately retained ID for the current receipt and a prepared candidate review outside the project, for the same local checkout, skill, repository and path. Take the candidate's exact review ID from `install_skill.py preview`; providing it here does not authorize installation. No original install review or network access is required.
+
+```sh
+python preview_skill_update.py --project "/path/to/project" --skill SKILL_NAME --receipt-id RECEIPT_ID --review ./proposed-review.json --review-id PROPOSED_REVIEW_ID
+```
+
+The command first verifies the receipt's digest and project binding and checks the candidate review. It refuses a different skill or source, current drift or unsafe paths, or different bytes claimed under the exact same source pin. It compares the same installed bytes that matched the receipt, not a second read.
+
+- The default JSON shows both source pins and each filename's `current` and `proposed` size and SHA-256 digest. A file present only on one side has `null` on the other; a license rename appears as a removal and an addition. `changes` and `same_files` describe the exact compared bytes, not whether a later upstream version exists.
+- Add `--show-diff` to include escaped unified-diff lines for changed files. The limit is 2,000 combined lines per changed filename; omit the flag to see hash metadata when the optional diff is too large. Treat displayed text as untrusted data to read, not instructions to run.
+- Exit `0` means comparison completed, not an update or a safety approval. Refusals exit `1` without comparison JSON; incorrect invocation exits `2`. Preview does not fetch, install, update, remove, restore or write receipts or other files. Keep the project local and idle, just as for verification.
+
+## Export a metadata-only lockfile
+
+Choose the exact skills to record using the receipt IDs you retained separately from `record`. Repeat `--include` for one to eight distinct skills. Order does not affect the preview. The project path is bound by a digest; the lockfile does not contain the absolute path, raw Markdown or license contents. It contains the pinned source, local slot, receipt and review IDs, and approved file names, sizes and digests.
+
+```sh
+python skill_lockfile.py preview --project "/path/to/project" --include SKILL_NAME RECEIPT_ID
+python skill_lockfile.py export --project "/path/to/project" --include SKILL_NAME RECEIPT_ID --output skills-lock.json --lockfile-id LOCKFILE_ID
+python skill_lockfile.py list --project "/path/to/project" --lockfile skills-lock.json
+python skill_lockfile.py verify --project "/path/to/project" --lockfile skills-lock.json --lockfile-id LOCKFILE_ID --include SKILL_NAME RECEIPT_ID
+```
+
+- **`preview`** checks every selected receipt and its current installed bytes, then lists the exact proposed metadata and resulting lockfile ID without writing it.
+- **`export`** rechecks the selected receipts and files and requires exactly the ID shown by the preview. Select a simple `.json` filename, not a path. It creates that new ordinary file at the chosen project root, outside the active skill tree. It does not create subdirectories or replace existing entries. Publication requires hard links; it has no cross-process transaction or crash-recovery guarantee.
+- **`list`** reads the project-bound file and checks its structure without inspecting installed skills or local receipts. Treat its contents as unverified local metadata, not approval. Do not copy IDs out of an untrusted lockfile as a substitute for your retained IDs.
+- **`verify`** requires the separately retained lockfile ID and the original explicit skill/receipt selection. It compares the stored canonical bytes and IDs to current receipts and current installed bytes. A match is an integrity check, not proof of origin, ownership, license rights or skill safety.
+
+The read-only commands do not write files. No operation contacts GitHub, handles credentials or installs, restores, updates or executes skills. Use a trusted local checkout without concurrent edits. An edited or relocated checkout can fail verification. Success exits `0`, refusal exits `1` without result JSON, and incorrect invocation exits `2`.
+
+## Follow-on work, not implemented
+
+1. **Apply updates.** Find upstream changes separately. Before applying a future update, recheck the old receipt and current tree, obtain a new project-bound review and independently re-fetch the new pin. Prepare a rollback before activation. Refuse drift, foreign folders, collisions or unsafe paths; use no-overwrite staging and crash-tested recovery before enabling replacement.
+2. **Remove and restore.** Require an explicit action tied to one managed receipt and its exact bytes. Quarantine an unchanged skill outside the active tree before removing its entry; report what was moved. A lockfile has no skill or license bytes, so it cannot restore a skill on its own. A future restore needs a separately approved pinned review, matching source and license bytes, the approved project and an empty verified slot. Write a new receipt only after successful validation. Do not delete or adopt unknown, modified or colliding items.
