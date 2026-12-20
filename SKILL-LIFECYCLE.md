@@ -81,8 +81,28 @@ The preview verifies the project-bound receipt and both installed files. Missing
 
 The command is read-only and offline. It creates no plan file, does not move or delete files or directories, and provides no commit mode. Successful verification exits `0`, refusal exits `1` without plan JSON, and invalid invocation exits `2`.
 
+## Preview a manual restore
+
+Use the original local checkout and the lockfile as originally exported there. Keep the lockfile ID and selected receipt IDs separately. Choose one to eight entries from that file by name and receipt ID. For each entry, independently prepare a review for the target checkout at the exact locked repository, commit and path; inspect its Markdown and same-folder license with the existing `install_skill.py preview` command. Use that current target review file and its exact ID, not the old approval as permission.
+
+```sh
+python preview_skill_restore.py --source-project "/path/to/source" --lockfile skills-lock.json --lockfile-id LOCKFILE_ID --target-project "/path/to/target" --include SKILL_NAME RECEIPT_ID ./target-review.json TARGET_REVIEW_ID
+```
+
+The preview verifies the original project binding and lockfile digest, the selected receipt IDs, and each target review's binding, pin and exact Markdown/license filenames, sizes and digests. It uses stored source metadata, not a new inspection of the original installation. Do not move the original lockfile to the target and treat it as a portable approval. No raw review text is included in the output.
+
+Each active target slot must be absent, including an empty directory. Unreadable or unsafe paths and unrelated target receipts block the plan. The one exception for a receipt is the exact original receipt in the same checkout, matching the current target review; it is reported as retained, not adopted or rewritten. The command exits `0` for a verified preview, `1` with JSON for target conflicts, `1` without a plan for invalid or unverifiable inputs, and `2` for incorrect usage.
+
+If all selected slots are clear and you choose to proceed, use the manual template once per slot, substituting the exact review and project paths you supplied. This is the existing separate installer, not a restore commit command:
+
+```sh
+python install_skill.py install --review ./target-review.json --project "/path/to/target" --approve TARGET_REVIEW_ID
+```
+
+Unlike preview, the installer re-fetches the exact source from GitHub and copies files into the empty slot. It does not create or replace a receipt. Review the rights to use the materials, use an idle trusted project, and recheck the plan immediately before doing anything. The preview does not reserve paths, prove license rights or authorize work; its deterministic plan ID cannot activate a skill. It runs offline and offers no commit mode, no automatic install/restore or multi-skill transaction.
+
 ## Follow-on work, not implemented
 
 1. **Apply updates.** Find upstream changes separately. Before applying a future update, recheck the old receipt and current tree, obtain a new project-bound review and independently re-fetch the new pin. Prepare a rollback before activation. Refuse drift, foreign folders, collisions or unsafe paths; use no-overwrite staging and crash-tested recovery before enabling replacement.
 2. **Quarantine.** Require a new explicit commit and an exact executable plan that names the destination as well as the verified receipt and slot. A read-only preview ID cannot authorize it. Before enabling this, prove that supported filesystems can bind verification to a no-overwrite atomic move of the whole slot outside the active tree, with no uncoordinated writes. Test interruptions and recovery on Linux and Windows. Retain the receipt, report what moved, and do not remove unknown, modified or colliding entries or delete directories recursively.
-3. **Restore.** A lockfile has no skill or license bytes, so it cannot restore a skill on its own. A future restore needs a separately approved pinned review, matching source and license bytes, the approved project and an empty verified slot. Write a new receipt only after successful validation.
+3. **Restore commit.** A lockfile has no skill or license bytes. Any future commit workflow needs separate approval for a current target review, matching reverified source/license bytes and empty safe slots. Prove no-overwrite staging, receipt retention or explicit recording, recovery on both platforms, and what happens if any step fails. The current preview provides only the separate manual installer option.

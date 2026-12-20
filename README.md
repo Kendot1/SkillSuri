@@ -117,6 +117,16 @@ python preview_skill_removal.py --project "/path/to/project" --skill SKILL_NAME 
 
 The preview refuses missing, changed or unsafe files. It reports the planned slot, matched file hashes and the receipt that would be kept. Its plan ID identifies only the read-only preview; there is no removal or commit command. No files move or change. See [the lifecycle guide](SKILL-LIFECYCLE.md#preview-a-possible-removal).
 
+## Preview a manual restore
+
+Use the lockfile in its original checkout and the IDs you retained separately. For each slot, first prepare and review a new target-bound artifact using the pinned repository, commit and path. The old approval and receipt do not authorize work in a different project.
+
+```sh
+python preview_skill_restore.py --source-project "/path/to/source" --lockfile skills-lock.json --lockfile-id LOCKFILE_ID --target-project "/path/to/target" --include SKILL_NAME RECEIPT_ID ./target-review.json TARGET_REVIEW_ID
+```
+
+Repeat `--include` to choose more skills from the lock. The read-only preview compares the exact pin, Markdown, and license and reports occupied or unsafe target paths. If everything matches, it shows the existing installer as a **separate manual step**. The installer re-fetches GitHub and writes files only if you explicitly run it; preview never does. See the [restore preview guide](SKILL-LIFECYCLE.md#preview-a-manual-restore).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for offline test and pull request guidance, or [SECURITY.md](SECURITY.md) to report a security issue privately.
@@ -143,12 +153,13 @@ The fixture tests do not require GitHub access. The offline CI workflow runs the
 | Preview proposed update | `preview_skill_update.py` | Read-only comparison of a receipt-matched skill to an exact local candidate review. |
 | Lock / verify selection | `skill_lockfile.py` | Project-bound metadata for explicitly selected, receipt-matched installs. |
 | Preview possible removal | `preview_skill_removal.py` | Read-only plan for one verified slot, including the retained receipt. |
+| Preview manual restore | `preview_skill_restore.py` | Compare retained lockfile metadata to current target-bound reviews and check for collisions. |
 
 The source catalog is in [GITHUB-SKILLS.md](GITHUB-SKILLS.md); offline fixture tests live in `tests/`. All commands are run from the repository root. The separate [Engineering Agent Skills](https://github.com/Kendot1/engineering-agent-skills) project provides a curated bundle; neither project requires the other.
 
 ## Roadmap (not implemented yet)
 
 - Find upstream updates and apply an approved replacement with a rollback plan. Previewing a supplied candidate is already available.
-- Restore an approved snapshot to an empty slot or enable separately approved quarantine of an unchanged, receipt-matched skill.
+- Apply a reviewed restore plan as a separate transaction, or enable separately approved quarantine of an unchanged, receipt-matched skill.
 
 These are planned capabilities, not available commands. Preserve commit pinning, license evidence, explicit approval and no third-party code execution as each is added.
