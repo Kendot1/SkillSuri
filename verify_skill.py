@@ -115,8 +115,14 @@ def _plain_file(info):
             and info.st_nlink == 1 and info.st_ino != 0)
 
 
-def _snapshot(info):
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+def _snapshot(info, *, path_to_handle=False):
+    timestamp = info.st_ctime_ns
+    if path_to_handle and os.name == "nt":
+        # Windows pathname and fd stats can report different meanings of ctime
+        # (CPython #157671). Compare creation time across APIs, retaining legacy
+        # Windows ctime when the dedicated birthtime field is unavailable.
+        timestamp = getattr(info, "st_birthtime_ns", timestamp)
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, timestamp)
 
 
 def _read_regular(path, limit):
@@ -128,12 +134,14 @@ def _read_regular(path, limit):
              | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(os.open(path, flags), "rb") as stream:
         opened = os.fstat(stream.fileno())
-        if not _plain_file(opened) or _snapshot(before) != _snapshot(opened):
+        if (not _plain_file(opened)
+                or _snapshot(before, path_to_handle=True) != _snapshot(opened, path_to_handle=True)):
             raise UnsafePath("a local file changed before it could be read")
         data = stream.read(limit + 1)
         _directory(path.parent)
-        for after in (os.fstat(stream.fileno()), _lstat(path)):
-            if not _plain_file(after) or _snapshot(opened) != _snapshot(after):
+        # Compare each source to its own original ctime, including Windows fd change time.
+        for original, after in ((opened, os.fstat(stream.fileno())), (before, _lstat(path))):
+            if not _plain_file(after) or _snapshot(original) != _snapshot(after):
                 raise UnsafePath("a local file changed during verification")
     return data
 

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -261,6 +262,58 @@ class VerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(verify_skill.VerificationError, "inventory incomplete"):
                 self.verify()
 
+
+
+    def file_snapshot(self, ctime, birth=None, **changes):
+        info = self.review.lstat()
+        fields = ("st_mode", "st_dev", "st_ino", "st_nlink", "st_size", "st_mtime_ns")
+        values = {field: getattr(info, field) for field in fields}
+        values["st_ctime_ns"] = ctime
+        if birth is not None:
+            values["st_birthtime_ns"] = birth
+        return SimpleNamespace(**(values | changes))
+
+    def read_with_stat_samples(self, before, opened, *, end_path=None, end_handle=None, platform="nt"):
+        # Exercise actual bounded reads; vary only the metadata reported by each API.
+        operations = SimpleNamespace(name=platform, open=os.open, fdopen=os.fdopen, O_RDONLY=os.O_RDONLY,
+                                     O_BINARY=getattr(os, "O_BINARY", 0), O_NOFOLLOW=getattr(os, "O_NOFOLLOW", 0),
+                                     O_NONBLOCK=getattr(os, "O_NONBLOCK", 0),
+                                     fstat=Mock(side_effect=[opened, opened if end_handle is None else end_handle]))
+        with patch.object(verify_skill, "os", operations), patch.object(verify_skill, "_directory"), \
+                patch.object(verify_skill, "_lstat", side_effect=[before, before if end_path is None else end_path]):
+            return verify_skill._read_regular(self.review, verify_skill.MAX_PLAN)
+
+    def test_windows_path_and_handle_can_report_different_ctime_for_same_file(self):
+        before = self.file_snapshot(ctime=10, birth=10)
+        opened = self.file_snapshot(ctime=20, birth=10)
+        self.assertEqual(self.review.read_bytes(), self.read_with_stat_samples(before, opened))
+
+    def test_windows_cross_api_keeps_identity_size_and_write_time_checks(self):
+        before = self.file_snapshot(ctime=10, birth=10)
+        for changes in ({"st_dev": before.st_dev + 1}, {"st_ino": before.st_ino + 1},
+                        {"st_size": before.st_size + 1}, {"st_mtime_ns": before.st_mtime_ns + 1},
+                        {"st_birthtime_ns": 11}, {"st_nlink": 2}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(verify_skill.UnsafePath, "before"):
+                self.read_with_stat_samples(before, self.file_snapshot(ctime=20, birth=10, **changes))
+
+    def test_windows_still_detects_change_between_checks_from_each_api(self):
+        before = self.file_snapshot(ctime=10, birth=10)
+        opened = self.file_snapshot(ctime=20, birth=10)
+        for changes in ({"end_handle": self.file_snapshot(ctime=21, birth=10)},
+                        {"end_path": self.file_snapshot(ctime=11, birth=11)},
+                        {"end_path": self.file_snapshot(ctime=10, birth=10, st_ino=before.st_ino + 1)},
+                        {"end_handle": self.file_snapshot(ctime=20, birth=10, st_nlink=2)}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(verify_skill.UnsafePath, "during"):
+                self.read_with_stat_samples(before, opened, **changes)
+
+    def test_older_windows_and_posix_keep_original_cross_api_ctime_checks(self):
+        before = self.file_snapshot(ctime=10)
+        self.assertEqual(self.review.read_bytes(), self.read_with_stat_samples(before, before))
+        with self.assertRaisesRegex(verify_skill.UnsafePath, "before"):
+            self.read_with_stat_samples(before, self.file_snapshot(ctime=20))
+        with self.assertRaisesRegex(verify_skill.UnsafePath, "before"):
+            self.read_with_stat_samples(self.file_snapshot(ctime=10, birth=10),
+                                        self.file_snapshot(ctime=20, birth=10), platform="posix")
 
 if __name__ == "__main__":
     unittest.main()
