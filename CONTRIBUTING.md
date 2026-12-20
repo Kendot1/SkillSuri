@@ -9,7 +9,7 @@ python -B -m unittest discover -s tests -v
 git diff --check
 ```
 
-Use `py -3` on Windows if the `python` launcher is unavailable. Prefer a maintained Python release for normal use; the 3.9 CI jobs check compatibility. CI runs the fixture suite on Linux and Windows with Python 3.9 and 3.13. Checkout and Python setup may use GitHub's network; the Python test step rejects socket and subprocess calls. No package dependencies or GitHub token are needed for local tests.
+Use `py -3` on Windows or `python3` on macOS and Linux if `python` isn't available. Prefer a maintained Python release for normal use; the 3.9 CI jobs check compatibility. The CI matrix configures the same suite on Linux and Windows (3.9 and 3.13), Intel macOS (3.9.25), and Apple Silicon macOS (3.13). Check the run for your commit before treating a platform as verified. Checkout and Python setup may use GitHub's network; the Python test step rejects socket and subprocess calls. No package dependencies or GitHub token are needed for local tests.
 
 ## Keep changes reviewable
 
