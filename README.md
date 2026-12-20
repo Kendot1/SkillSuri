@@ -107,6 +107,16 @@ python skill_lockfile.py verify --project "/path/to/project" --lockfile skills-l
 
 `export` writes a new JSON file only at the project root and never overwrites it. `list` shows unverified metadata; it does not authorize a skill. `verify` rechecks the lockfile and current installed bytes. These commands are offline and cannot install or restore anything. See [the lifecycle guide](SKILL-LIFECYCLE.md#export-a-metadata-only-lockfile).
 
+## Preview a possible removal
+
+Use the receipt ID you retained separately to check which skill directory and exact files would be considered for quarantine:
+
+```sh
+python preview_skill_removal.py --project "/path/to/project" --skill SKILL_NAME --receipt-id RECEIPT_ID
+```
+
+The preview refuses missing, changed or unsafe files. It reports the planned slot, matched file hashes and the receipt that would be kept. Its plan ID identifies only the read-only preview; there is no removal or commit command. No files move or change. See [the lifecycle guide](SKILL-LIFECYCLE.md#preview-a-possible-removal).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for offline test and pull request guidance, or [SECURITY.md](SECURITY.md) to report a security issue privately.
@@ -132,12 +142,13 @@ The fixture tests do not require GitHub access. The offline CI workflow runs the
 | Record / list / check | `skill_receipts.py` | Optional project-bound receipt, unverified receipt list, or integrity report using a separately retained receipt ID. |
 | Preview proposed update | `preview_skill_update.py` | Read-only comparison of a receipt-matched skill to an exact local candidate review. |
 | Lock / verify selection | `skill_lockfile.py` | Project-bound metadata for explicitly selected, receipt-matched installs. |
+| Preview possible removal | `preview_skill_removal.py` | Read-only plan for one verified slot, including the retained receipt. |
 
 The source catalog is in [GITHUB-SKILLS.md](GITHUB-SKILLS.md); offline fixture tests live in `tests/`. All commands are run from the repository root. The separate [Engineering Agent Skills](https://github.com/Kendot1/engineering-agent-skills) project provides a curated bundle; neither project requires the other.
 
 ## Roadmap (not implemented yet)
 
 - Find upstream updates and apply an approved replacement with a rollback plan. Previewing a supplied candidate is already available.
-- Restore an approved snapshot to an empty slot or safely remove an unchanged, tool-managed skill.
+- Restore an approved snapshot to an empty slot or enable separately approved quarantine of an unchanged, receipt-matched skill.
 
 These are planned capabilities, not available commands. Preserve commit pinning, license evidence, explicit approval and no third-party code execution as each is added.

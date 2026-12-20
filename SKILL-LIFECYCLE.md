@@ -69,7 +69,20 @@ python skill_lockfile.py verify --project "/path/to/project" --lockfile skills-l
 
 The read-only commands do not write files. No operation contacts GitHub, handles credentials or installs, restores, updates or executes skills. Use a trusted local checkout without concurrent edits. An edited or relocated checkout can fail verification. Success exits `0`, refusal exits `1` without result JSON, and incorrect invocation exits `2`.
 
+## Preview a possible removal
+
+Use the separately retained ID from `record` for a single skill in the same local checkout:
+
+```sh
+python preview_skill_removal.py --project "/path/to/project" --skill SKILL_NAME --receipt-id RECEIPT_ID
+```
+
+The preview verifies the project-bound receipt and both installed files. Missing, changed, extra or unsafe entries stop it. The JSON names the active slot, exact file fingerprints and the receipt that would be retained. It includes a `removal_plan_id` for the exact preview metadata, not permission to quarantine or delete anything. Matching a receipt does not establish ownership or authorize action.
+
+The command is read-only and offline. It creates no plan file, does not move or delete files or directories, and provides no commit mode. Successful verification exits `0`, refusal exits `1` without plan JSON, and invalid invocation exits `2`.
+
 ## Follow-on work, not implemented
 
 1. **Apply updates.** Find upstream changes separately. Before applying a future update, recheck the old receipt and current tree, obtain a new project-bound review and independently re-fetch the new pin. Prepare a rollback before activation. Refuse drift, foreign folders, collisions or unsafe paths; use no-overwrite staging and crash-tested recovery before enabling replacement.
-2. **Remove and restore.** Require an explicit action tied to one managed receipt and its exact bytes. Quarantine an unchanged skill outside the active tree before removing its entry; report what was moved. A lockfile has no skill or license bytes, so it cannot restore a skill on its own. A future restore needs a separately approved pinned review, matching source and license bytes, the approved project and an empty verified slot. Write a new receipt only after successful validation. Do not delete or adopt unknown, modified or colliding items.
+2. **Quarantine.** Require a new explicit commit and an exact executable plan that names the destination as well as the verified receipt and slot. A read-only preview ID cannot authorize it. Before enabling this, prove that supported filesystems can bind verification to a no-overwrite atomic move of the whole slot outside the active tree, with no uncoordinated writes. Test interruptions and recovery on Linux and Windows. Retain the receipt, report what moved, and do not remove unknown, modified or colliding entries or delete directories recursively.
+3. **Restore.** A lockfile has no skill or license bytes, so it cannot restore a skill on its own. A future restore needs a separately approved pinned review, matching source and license bytes, the approved project and an empty verified slot. Write a new receipt only after successful validation.
