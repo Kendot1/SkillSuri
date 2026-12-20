@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"
+     role="img" aria-labelledby="skillsuri-title skillsuri-desc">
+  <title id="skillsuri-title">SkillSuri</title>
+  <desc id="skillsuri-desc">A paper-strip S with a detached green selection tab.</desc>
+  <rect width="48" height="48" rx="10" fill="#162920"/>
+  <path fill="#F4F1DF"
+        d="M29 9H18a9 9 0 0 0 0 18h11a3 3 0 0 1 0 6H13l-5 6h21a9 9 0 0 0 0-18H18a3 3 0 0 1 0-6h6z"/>
+  <path fill="#C6ED76" d="M32 9h8l-5 6h-8z"/>
+</svg>

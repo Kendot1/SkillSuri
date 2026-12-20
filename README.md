@@ -1,8 +1,14 @@
-# GitHub Skill Discovery
+<a name="github-skill-discovery"></a>
+
+# <img src="assets/skillsuri.svg" width="32" height="32" alt=""> SkillSuri — review-first agent skill discovery
 
 Find agent skills for a development task, inspect the exact instructions, and choose which ones your project can use. This is a Python command-line tool for public GitHub repositories. If you want a predefined bundle instead, see [Engineering Agent Skills](https://github.com/Kendot1/engineering-agent-skills).
 
-## Why GitHub Skill Discovery?
+*Formerly GitHub Skill Discovery. The repository URL and commands are unchanged.*
+
+<a name="why-github-skill-discovery"></a>
+
+## Why SkillSuri?
 
 Suppose you need help reviewing React forms. The picker shows candidate `SKILL.md` files, their exact source revisions, and the evidence behind the shortlist. Your task words help order those results locally; stars alone don't decide what fits. You can save a useful reference without giving its author’s instructions to your coding agent. If you later install an eligible skill, you review its Markdown and license first and can check whether the installed files still match.
 
