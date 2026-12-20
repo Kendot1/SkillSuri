@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from install_skill import InstallError, fetch_skill, git_id, main, stage
+from discover import marker_name
+from install_skill import InstallError, check_markdown, fetch_skill, git_id, main, stage
 
 
 REPO = "example/skills"
@@ -44,6 +45,25 @@ class Fixture:
 
 
 class SourceTests(unittest.TestCase):
+    def test_frontmatter_requires_standalone_delimiters_on_lf_and_crlf(self):
+        for ending in ("\n", "\r\n"):
+            for closing in ("---", "", "  ---"):
+                with self.subTest(ending=ending, closing=closing):
+                    raw = ending.join((
+                        "---", "name: layout-review", "description: Review layouts---",
+                        closing, "", "Read the layout checklist.", "",
+                    )).encode()
+                    sha = git_id(raw, 40)
+                    blob = {"sha": sha, "encoding": "base64", "size": len(raw),
+                            "content": base64.b64encode(raw).decode()}
+                    if closing == "---":
+                        self.assertEqual(marker_name(blob, sha), "layout-review")
+                        check_markdown(raw, "layout-review")
+                    else:
+                        self.assertIsNone(marker_name(blob, sha))
+                        with self.assertRaises(InstallError):
+                            check_markdown(raw, "layout-review")
+
     def test_only_exact_tree_and_pinned_blob_requests(self):
         api = Fixture()
         with patch("install_skill.GitHub", return_value=api):
