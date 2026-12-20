@@ -1,6 +1,6 @@
 # GitHub Skill Discovery
 
-A standalone, read-only command-line tool for finding public GitHub repositories that contain agent skills. It produces a shortlist to review, not a list of approved or safe installations. The [Engineering Agent Skills bundle](https://github.com/Kendot1/engineering-agent-skills) is a separate project and is not required.
+A command-line tool for finding public GitHub agent skills, reviewing exact source revisions, and assembling your own selection. It produces a shortlist to review, not a list of approved or safe installations. A separate, opt-in workflow can install one reviewed Markdown-only skill. The [Engineering Agent Skills bundle](https://github.com/Kendot1/engineering-agent-skills) is a separate project and is not required.
 
 ## Run it
 
@@ -30,7 +30,45 @@ python discover.py e2e --limit 3 > shortlist.json
 
 Successful searches emit JSON and exit `0`, including partial results. A request failure emits JSON and exits `1`. A malformed command exits `2`. If your pipeline requires complete inspection, check `inspection_partial` explicitly before proceeding. Never feed discovered instructions into an agent without review.
 
-The finder sends only bounded anonymous requests to GitHub. It does not clone candidate repositories, follow links found in them, execute candidate code, install skills, or certify quality or security. GitHub rate limits can affect results. The [starter catalog](GITHUB-SKILLS.md) includes publisher links and license caveats.
+Discovery sends only bounded anonymous requests to GitHub. It does not clone candidate repositories, follow links found in them, execute candidate code, change your project, or certify quality or security. GitHub rate limits can affect results. The [starter catalog](GITHUB-SKILLS.md) includes publisher links and license caveats.
+
+## Pick skills interactively
+
+```sh
+python picker.py --lock picks.json
+python picker.py --field frontend --want "React forms" --lock react-picks.json
+python picker.py --field frontend --field ui-ux --field e2e --lock multiple-fields.json
+```
+
+Choose a field and numbered candidates. Use `--want` to move candidates with matching task keywords higher in the ranked shortlist. Task text stays local; it does not change the GitHub searches. A missing keyword match does not prove a skill is absent. A choice saves a pinned repository, commit and skill path to a new JSON selection file; it does not copy any third-party Markdown or install anything. Partial search results are marked. Start with the [field-by-field catalog](GITHUB-SKILLS.md) for publisher examples; a relevant search result may still be a poor fit for your stack.
+
+## Review and install one skill
+
+Discovery is always read-only. Installation is a separate, project-local command. In these examples, substitute an exact repository, full commit, and skill path from a discovery result. Save the review file outside the project folder.
+
+```sh
+python install_skill.py prepare OWNER/REPO FULL_COMMIT skills/SKILL_NAME/SKILL.md --project /path/to/project --review ./candidate-review.json
+python install_skill.py preview --review ./candidate-review.json
+python install_skill.py install --review ./candidate-review.json --project /path/to/project --approve REVIEW_ID
+```
+
+The preview shows the full Markdown and license alongside the pinned source and target project. Read both before using the review ID. Verify the license applies and permits your intended use. Never approve an ID you got from another person without inspecting your own local review file. An edit changes the ID; prepare a fresh review rather than editing the snapshot. Installation rechecks the exact pinned Markdown and license against GitHub before copying them. It never runs an agent. It copies the reviewed files into `.agents/skills/<name>/` and refuses to overwrite an existing destination. An installed skill becomes available for future agent sessions; only approve instructions you trust.
+
+This first version accepts a skill folder with exactly two files: a regular, non-executable `SKILL.md` and a same-folder `LICENSE`, `LICENSE.md`, or `LICENSE.txt`. Skills with scripts, sidecars, frontmatter beyond simple name and description fields, or only a repo-level license remain discoverable but are not installable through this workflow. Matching these checks is not a security or legal review. Use a trusted project directory that other processes are not modifying during installation. The target filesystem must support hard links for atomic publication of the Markdown; otherwise installation stops without exposing the skill. No third-party skills are bundled.
+
+## Package your reviewed picks
+
+Prepare and preview each pick as described above. To create one ZIP, provide one review file and its exact approval ID per selected skill:
+
+```sh
+python pack_skills.py --selection picks.json --include ./review.json REVIEW_ID --output my-skills.zip --confirm-license-rights
+```
+
+Repeat `--include REVIEW_FILE REVIEW_ID` for every pick, up to eight skills. Only use the license confirmation after checking that you can make the package and, if applicable, share it. The packer rechecks each exact source, retains the original license files, records the source commits and file digests in `PACK.json`, and refuses to overwrite a ZIP. It does not install, execute, or publish your package. The output folder must be trusted and support hard links for atomic ZIP publication. If a selected reference is unsupported by the Markdown-only review step, create a selection without it or keep it as a reference rather than packaging an unverified copy.
+
+## Contributing
+
+Start with the fixture tests below. Keep search read-only and write tests with fictional repositories and disposable local projects; never make the test suite install third-party skills. Useful contributions include clearer eligibility diagnostics, better review presentation, and additional operating-system coverage.
 
 ## Test
 
