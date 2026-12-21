@@ -47,7 +47,17 @@ python3 install_skill.py prepare OWNER/REPO FULL_COMMIT "PATH/TO/SKILL.md" --pro
 python3 install_skill.py preview --review candidate-review.json
 ```
 
-The preview shows the actual Markdown, license, target project, and review ID. If the instructions don't fit, or the license doesn’t permit your intended use, stop. Nothing has been installed. If you choose to continue, use the exact `REVIEW_ID` from **your own** preview:
+The preview shows the Markdown, license, project, shared install destination, and review ID. Nothing is installed. If the instructions or license don’t fit, stop.
+
+**Check your agent’s destination before approving.** From this checkout, inspect the destination without writing to it. Use the `REVIEW_ID` from the source preview above:
+
+```text
+python3 preview_skill_target.py --agent codex --project "../my-project" --review candidate-review.json --source-review-id REVIEW_ID
+```
+
+`codex`, `gemini-cli`, and `grok-agents-window-local` all point to the **same** `.agents/skills/<name>/` folder. For Claude Code, use `--agent claude-code` to preview `.claude/skills/<name>/`. You can [review that target](docs/TARGET-BOUND-REVIEW.md) and [verify an existing copy](docs/VERIFY-TARGET-BYTES.md), but there is **no Claude installer**. See [agent compatibility](docs/AGENT-COMPATIBILITY.md) for other cases. An older archive may lack the preview scripts; don’t substitute the shared install for a target check.
+
+Only if you want the shared `.agents/skills/` destination, use the original source `REVIEW_ID` below, **not** the target preview’s `preview_id`:
 
 ```text
 python3 install_skill.py install --review candidate-review.json --project "../my-project" --approve REVIEW_ID
