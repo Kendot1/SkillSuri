@@ -276,6 +276,10 @@ def main(argv=None):
             plan, review_id = load_review(args.review)
             print(canonical(plan).decode("ascii"), end="")
             print("Review ID:", review_id)
+            name = plan["path"].split("/")[-2]  # load_review validated the source folder.
+            print(f"Shared install destination if approved: .agents/skills/{name}/ (inside the reviewed project).")
+            print("This installer does not write to .claude/skills/. "
+                  "See docs/AGENT-COMPATIBILITY.md for the read-only target preview.")
             print("Review all instructions and license scope before enabling this skill.")
         else:
             result = apply(args.review, args.approve, args.project)

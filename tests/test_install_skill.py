@@ -1,6 +1,8 @@
 """Synthetic installation fixtures; no third-party content or network."""
 import base64
+import contextlib
 import hashlib
+import io
 import json
 from pathlib import Path
 import stat
@@ -110,6 +112,22 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(MARKDOWN, read["markdown"])
         self.assertEqual(LICENSE, read["license_text"])
         self.fetch.assert_called_once_with(REPOSITORY, COMMIT, MARKER)
+
+    def test_source_preview_names_shared_destination_without_install_or_agent_selection(self):
+        review_id = self.stage()
+        before = self.plan.read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()) as output, \
+             patch.object(installer, "fetch_skill", side_effect=AssertionError("preview must stay offline")), \
+             patch.object(installer, "apply", side_effect=AssertionError("preview must not install")):
+            self.assertEqual(0, installer.main(["preview", "--review", str(self.plan)]))
+        text = output.getvalue()
+        self.assertTrue(text.startswith(before.decode("ascii")))
+        tail = text[len(before):]
+        self.assertIn("Review ID: " + review_id, tail)
+        self.assertIn("Shared install destination if approved: .agents/skills/sample-review/", tail)
+        self.assertIn("does not write to .claude/skills/", tail)
+        self.assertEqual(before, self.plan.read_bytes())
+        self.assert_project_unmodified()
 
     def test_apply_exact_review_rechecks_pinned_markdown_and_license_nonexecutably(self):
         approval = self.stage()
