@@ -246,6 +246,8 @@ def main(argv=None, *, read=None, write=None, api_factory=None, lookup=None):
         parser.error("--want accepts at most 300 characters")
     if len(args.field) > len(_FIELDS):
         parser.error("use at most eight --field options")
+    # An unattended input stream must not consume another answer on error.
+    interactive = read is None and sys.stdin is not None and sys.stdin.isatty()
     read = input if read is None else read
     write = print if write is None else write
     api_factory = _default_api if api_factory is None else api_factory
@@ -257,10 +259,17 @@ def main(argv=None, *, read=None, write=None, api_factory=None, lookup=None):
         return 1
 
     def choose(prompt, size, maximum):
-        try:
-            return parse_choices(read(prompt), size, maximum)
-        except (EOFError, KeyboardInterrupt):
-            return []
+        while True:
+            try:
+                answer = read(prompt)
+            except (EOFError, KeyboardInterrupt):
+                return []
+            try:
+                return parse_choices(answer, size, maximum)
+            except ValueError as error:
+                if not interactive:
+                    raise
+                write(f"Invalid selection: {error}. Try again, or press Enter to cancel.")
 
     try:
         if args.field:
