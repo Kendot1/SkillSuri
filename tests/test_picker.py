@@ -101,6 +101,44 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(self.run_picker(("--field", "backend"), ["0"], lookup=search), 2)
         self.assertFalse(self.lock.exists())
 
+    def run_with_stdin(self, responses, *, terminal, lookup):
+        with patch("picker.sys.stdin", **{"isatty.return_value": terminal}), \
+                patch("builtins.input", side_effect=responses) as entered:
+            status = picker.main(["--lock", str(self.lock)], write=self.out.append,
+                                 api_factory=self.factory, lookup=lookup)
+        return status, entered.call_count
+
+    def test_terminal_retry_of_both_menus_keeps_same_ranked_options(self):
+        field = str(tuple(discover.CATEGORIES).index("backend") + 1)
+        search = Mock(return_value=result(row("fixture/alpha", "one"), row("fixture/beta", "two")))
+        self.assertEqual(self.run_with_stdin(["?", field, "3", "2,1"], terminal=True,
+                                              lookup=search), (0, 4))
+        self.factory.assert_called_once()
+        search.assert_called_once()
+        self.assertEqual(search.call_args.args[1], "backend")
+        self.assertEqual(self.out.count("Engineering fields"), 1)
+        self.assertEqual(sum("1. fixture/alpha/" in line for line in self.out), 1)
+        self.assertEqual(sum("Invalid selection:" in line for line in self.out), 2)
+        self.assertEqual([p["repository"] for p in json.loads(self.lock.read_bytes())["skills"]],
+                         ["fixture/beta", "fixture/alpha"])
+
+    def test_terminal_cancel_after_typo_does_not_search_or_save(self):
+        search = Mock()
+        for cancel in ("", "q", EOFError(), KeyboardInterrupt()):
+            with self.subTest(cancel=cancel):
+                self.assertEqual(self.run_with_stdin(["oops", cancel], terminal=True,
+                                                      lookup=search), (0, 2))
+                self.assertFalse(self.lock.exists())
+        self.factory.assert_not_called()
+        search.assert_not_called()
+
+    def test_piped_invalid_choice_still_fails_without_reading_another_line(self):
+        search = Mock()
+        self.assertEqual(self.run_with_stdin(["?", "1"], terminal=False, lookup=search), (2, 1))
+        self.factory.assert_not_called()
+        search.assert_not_called()
+        self.assertFalse(self.lock.exists())
+
     def test_existing_lockfile_and_race_winner_are_never_overwritten(self):
         self.lock.write_bytes(b"Keep first specimen")
         self.assertEqual(self.run_picker(("--field", "backend"), ["1"]), 1)
