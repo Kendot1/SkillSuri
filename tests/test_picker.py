@@ -122,6 +122,39 @@ class PickerTests(unittest.TestCase):
         self.assertEqual([p["repository"] for p in json.loads(self.lock.read_bytes())["skills"]],
                          ["fixture/beta", "fixture/alpha"])
 
+    def test_terminal_can_correct_conflicting_package_choices_without_new_lookup(self):
+        field = str(tuple(discover.CATEGORIES).index("backend") + 1)
+        search = Mock(return_value=result(row("fixture/alpha", "Shared"),
+                                          row("fixture/beta", "shared"),
+                                          row("fixture/gamma", "other")))
+        status, reads = self.run_with_stdin([field, "3,2,1", "3,2,3"], terminal=True,
+                                            lookup=search)
+        self.assertEqual((status, reads), (0, 3))
+        self.assertIn("choices 2 and 1 use the same package folder 'shared'", "\n".join(self.out))
+        self.assertEqual([p["repository"] for p in json.loads(self.lock.read_bytes())["skills"]],
+                         ["fixture/gamma", "fixture/beta"])
+        search.assert_called_once()
+        self.assertEqual(sum("1. fixture/alpha/" in line for line in self.out), 1)
+
+    def test_terminal_can_cancel_after_conflicting_packages(self):
+        field = str(tuple(discover.CATEGORIES).index("backend") + 1)
+        for cancel in ("", "q", EOFError(), KeyboardInterrupt()):
+            with self.subTest(cancel=cancel):
+                search = Mock(return_value=result(row("fixture/a", "same"), row("fixture/b", "same")))
+                self.assertEqual(self.run_with_stdin([field, "1,2", cancel], terminal=True,
+                                                     lookup=search), (0, 3))
+                search.assert_called_once()
+                self.assertFalse(self.lock.exists())
+
+    def test_piped_conflicting_packages_do_not_consume_the_next_answer(self):
+        field = str(tuple(discover.CATEGORIES).index("backend") + 1)
+        search = Mock(return_value=result(row("fixture/a", "shared"), row("fixture/b", "shared")))
+        self.assertEqual(self.run_with_stdin([field, "1,2", "2"], terminal=False,
+                                             lookup=search), (2, 2))
+        self.assertIn("choices 1 and 2 use the same package folder 'shared'", "\n".join(self.out))
+        search.assert_called_once()
+        self.assertFalse(self.lock.exists())
+
     def test_terminal_cancel_after_typo_does_not_search_or_save(self):
         search = Mock()
         for cancel in ("", "q", EOFError(), KeyboardInterrupt()):

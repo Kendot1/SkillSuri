@@ -212,6 +212,17 @@ def parse_choices(value, count, cap):
     return picks
 
 
+def _check_package_folders(numbered_pins):
+    """A lockfile can select only one source for each portable package folder."""
+    seen = {}
+    for number, pin in numbered_pins:
+        folder = pin.path.rsplit("/", 2)[-2].lower()
+        if folder in seen:
+            raise ValueError(f"choices {seen[folder]} and {number} use the same package "
+                             f"folder '{folder}'; choose only one")
+        seen[folder] = number
+
+
 def write_lockfile(path, pins):
     if not 1 <= len(pins) <= MAX_PICKS:
         raise ValueError("select one to eight skills")
@@ -219,8 +230,7 @@ def write_lockfile(path, pins):
         pin_for(pin.repository, pin.commit, pin.path) is None for pin in pins
     ):
         raise ValueError("invalid or duplicated pin")
-    if len({pin.path.rsplit("/", 2)[-2].lower() for pin in pins}) != len(pins):
-        raise ValueError("choose only one skill for each package folder name")
+    _check_package_folders(enumerate(pins, 1))
     payload = {"format": FORMAT, "skills": [pin.record() for pin in pins]}
     data = (json.dumps(payload, indent=2, ensure_ascii=True) + "\n").encode("ascii")
     with Path(path).open("xb") as output:
@@ -258,14 +268,17 @@ def main(argv=None, *, read=None, write=None, api_factory=None, lookup=None):
         write("Lockfile parent directory must already exist.")
         return 1
 
-    def choose(prompt, size, maximum):
+    def choose(prompt, size, maximum, validate=None):
         while True:
             try:
                 answer = read(prompt)
             except (EOFError, KeyboardInterrupt):
                 return []
             try:
-                return parse_choices(answer, size, maximum)
+                picks = parse_choices(answer, size, maximum)
+                if picks and validate is not None:
+                    validate(picks)
+                return picks
             except ValueError as error:
                 if not interactive:
                     raise
@@ -318,8 +331,12 @@ def main(argv=None, *, read=None, write=None, api_factory=None, lookup=None):
             popularity = f"; Stars: {stars:,}" if stars is not None else ""
             write(f"     {pin.url}")
             write(f"     Declared repo license: {license_id}; Last repo push: {last_push}{popularity}")
+
+        def check_folders(numbers):
+            _check_package_folders((n, ordered[n - 1]) for n in numbers)
+
         picks = choose("Choose skill numbers (up to eight; Enter cancels): ",
-                       len(ordered), MAX_PICKS)
+                       len(ordered), MAX_PICKS, validate=check_folders)
         if not picks:
             write("Cancelled; no lockfile created.")
             return 0
