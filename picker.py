@@ -5,9 +5,11 @@ import argparse
 from dataclasses import dataclass, field
 from datetime import date
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 from urllib.parse import quote
 
 import discover as discovery
@@ -233,8 +235,28 @@ def write_lockfile(path, pins):
     _check_package_folders(enumerate(pins, 1))
     payload = {"format": FORMAT, "skills": [pin.record() for pin in pins]}
     data = (json.dumps(payload, indent=2, ensure_ascii=True) + "\n").encode("ascii")
-    with Path(path).open("xb") as output:
-        output.write(data)
+    target = Path(path)
+    staged = None
+    try:
+        # Write and close a private sibling first. A failed/short write must not
+        # leave the selected public filename occupied by incomplete JSON.
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".skillsuri-picks-",
+                                         delete=False) as output:
+            staged = Path(output.name)
+            if output.write(data) != len(data):
+                raise OSError("incomplete selection lockfile write")
+            output.flush()
+            os.fsync(output.fileno())
+        if os.name == "nt":
+            # Windows rename is no-replace, including on volumes without hard links.
+            os.rename(staged, target)
+            staged = None
+        else:
+            # POSIX rename would replace a race winner. Only link a complete file.
+            os.link(staged, target)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
 
 
 def _default_api():

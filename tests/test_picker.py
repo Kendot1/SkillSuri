@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -190,6 +191,68 @@ class PickerTests(unittest.TestCase):
         self.factory.assert_not_called()
         search.assert_not_called()
         self.assertFalse(self.lock.exists())
+
+    def test_failed_partial_write_leaves_no_destination_or_temp_and_can_retry(self):
+        lookup = Mock(return_value=result(row("fixture/one", "one")))
+        make_temp = tempfile.NamedTemporaryFile
+
+        def quota_limited(**kwargs):
+            stream = make_temp(**kwargs)
+            real_write = stream.write
+
+            def write_prefix(data):
+                real_write(data[:64])
+                stream.flush()
+                raise OSError("simulated full disk")
+
+            stream.write = write_prefix
+            return stream
+
+        args = ("--field", "backend")
+        with patch.object(picker.tempfile, "NamedTemporaryFile", side_effect=quota_limited):
+            self.assertEqual(self.run_picker(args, ["1"], lookup=lookup), 1)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.run_picker(args, ["1"], lookup=lookup), 0)
+        self.assertEqual(json.loads(self.lock.read_bytes())["skills"][0]["repository"], "fixture/one")
+        self.assertEqual(list(self.root.iterdir()), [self.lock])
+
+    def test_failed_sync_and_short_write_leave_no_file(self):
+        pin = picker.Pin("fixture/one", A, "skills/one/SKILL.md")
+        with patch.object(picker.os, "fsync", side_effect=OSError("simulated sync failure")):
+            with self.assertRaises(OSError):
+                picker.write_lockfile(self.lock, [pin])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+        make_temp = tempfile.NamedTemporaryFile
+
+        def short(**kwargs):
+            stream = make_temp(**kwargs)
+            write = stream.write
+            stream.write = lambda data: write(data[:8])
+            return stream
+
+        with patch.object(picker.tempfile, "NamedTemporaryFile", side_effect=short):
+            with self.assertRaises(OSError):
+                picker.write_lockfile(self.lock, [pin])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_race_at_publication_keeps_complete_winner_and_cleans_own_stage(self):
+        pin = picker.Pin("fixture/one", A, "skills/one/SKILL.md")
+        action = "rename" if os.name == "nt" else "link"
+        publish = getattr(os, action)
+
+        def competing_writer(staged, target):
+            # No one can see a partial selection at the final name.
+            self.assertFalse(self.lock.exists())
+            self.assertEqual(json.loads(staged.read_bytes())["skills"], [pin.record()])
+            self.lock.write_bytes(b"independent winner")
+            return publish(staged, target)
+
+        with patch.object(picker.os, action, side_effect=competing_writer):
+            with self.assertRaises(FileExistsError):
+                picker.write_lockfile(self.lock, [pin])
+        self.assertEqual(self.lock.read_bytes(), b"independent winner")
+        self.assertEqual(list(self.root.iterdir()), [self.lock])
 
     def test_existing_lockfile_and_race_winner_are_never_overwritten(self):
         self.lock.write_bytes(b"Keep first specimen")
