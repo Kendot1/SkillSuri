@@ -297,7 +297,11 @@ def main(argv=None, *, read=None, write=None, api_factory=None, lookup=None):
         if not categories:
             write("Cancelled; no lockfile created.")
             return 0
-        shortlist = collect(api_factory(), categories, lookup=lookup)
+        try:
+            shortlist = collect(api_factory(), categories, lookup=lookup)
+        except KeyboardInterrupt:
+            write("Search interrupted; no lockfile created.")
+            return 130
         if shortlist.partial:
             write("Partial results for: " + ", ".join(map(label, shortlist.partial)) + ".")
         if shortlist.unsearched:

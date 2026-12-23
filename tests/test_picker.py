@@ -96,6 +96,25 @@ class PickerTests(unittest.TestCase):
         self.assertFalse(self.lock.exists())
         self.assertIn("Cancelled", "\n".join(self.out))
 
+    def test_interrupted_discovery_never_asks_for_picks_or_saves_partial_results(self):
+        fields = ("--field", "frontend", "--field", "backend", "--field", "database")
+        for completed in (0, 1):
+            with self.subTest(completed=completed):
+                self.out.clear()
+                lookup = Mock(side_effect=[result(row("fixture/alpha", "first"))] * completed
+                              + [KeyboardInterrupt()])
+                read = Mock(side_effect=AssertionError("interrupted search must not ask for picks"))
+                try:
+                    status = self.run_picker(fields, lookup=lookup, read=read)
+                except KeyboardInterrupt:
+                    self.fail("discovery interrupt escaped the picker")
+                self.assertEqual(status, 130)
+                self.assertEqual([call.args[1] for call in lookup.call_args_list],
+                                 ["frontend", "backend"][:completed + 1])
+                self.assertEqual(self.out, ["Search interrupted; no lockfile created."])
+                read.assert_not_called()
+                self.assertFalse(self.lock.exists())
+
     def test_invalid_number_no_lockfile(self):
         search = Mock(return_value=result(row("fixture/alpha", "backend-one")))
         self.assertEqual(self.run_picker(("--field", "backend"), ["0"], lookup=search), 2)
