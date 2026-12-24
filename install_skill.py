@@ -255,18 +255,25 @@ def apply(plan_file, expected_review_id, project, fetch=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    prepare = sub.add_parser("prepare", help="fetch exact source and create a local review file")
-    prepare.add_argument("repository")
-    prepare.add_argument("commit")
-    prepare.add_argument("path")
-    prepare.add_argument("--project", required=True)
-    prepare.add_argument("--review", required=True)
-    inspect = sub.add_parser("preview", help="print the complete local review without executing it")
-    inspect.add_argument("--review", required=True)
-    install = sub.add_parser("install", help="recheck the pin and copy a specifically approved review")
-    install.add_argument("--project", required=True)
-    install.add_argument("--review", required=True)
-    install.add_argument("--approve", required=True, metavar="REVIEW_ID")
+    prepare = sub.add_parser("prepare", help="fetch exact source and create a local review file",
+                             description="Use one entry from picks.json to prepare a review. "
+                                         "This contacts GitHub but does not install anything.")
+    prepare.add_argument("repository", metavar="OWNER/REPO", help="public GitHub repository from the selection")
+    prepare.add_argument("commit", metavar="FULL_COMMIT", help="full lowercase commit ID, not a branch or tag")
+    prepare.add_argument("path", metavar="PATH/TO/SKILL.md", help="repository-relative path from the same selection")
+    prepare.add_argument("--project", required=True, help="existing trusted project directory")
+    prepare.add_argument("--review", required=True, help="new review JSON file outside the project")
+    inspect = sub.add_parser("preview", help="print the complete local review without executing it",
+                             description="Read the prepared review locally. Inspect the Markdown, "
+                                         "license and destination before approving an installation.")
+    inspect.add_argument("--review", required=True, help="review JSON file written by prepare")
+    install = sub.add_parser("install", help="recheck the pin and copy a specifically approved review",
+                             description="Re-fetch the pinned files and install the approved Markdown "
+                                         "and license under .agents/skills/ in the reviewed project.")
+    install.add_argument("--project", required=True, help="same project directory used for prepare")
+    install.add_argument("--review", required=True, help="review JSON file you have inspected")
+    install.add_argument("--approve", required=True, metavar="REVIEW_ID",
+                         help="source Review ID printed by preview, not a target preview ID")
     args = parser.parse_args(argv)
     try:
         if args.command == "prepare":

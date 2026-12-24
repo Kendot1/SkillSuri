@@ -268,8 +268,12 @@ def _default_api():
 
 
 def main(argv=None, *, read=None, write=None, api_factory=None, lookup=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lock", required=True, type=Path, help="new JSON lockfile path")
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "First run: omit --field for the field menu. Press Enter at the first prompt "
+        "to cancel before contacting GitHub or saving a shortlist."))
+    parser.add_argument("--lock", required=True, type=Path, metavar="PICKS.json",
+                        help="new file for a shortlist of pinned references, not an "
+                             "installed-skill lockfile; never overwrites an existing file")
     parser.add_argument("--want", metavar="TASK", help="prioritize keywords locally (not sent to GitHub)")
     parser.add_argument("--field", choices=_FIELDS, action="append", default=[],
                         help="engineering field; repeat to compare fields")
