@@ -18,7 +18,7 @@ You need Python 3.9 or newer. Use a maintained Python version for everyday work.
 
 ```text
 git clone https://github.com/Kendot1/SkillSuri.git
-cd github-skill-discovery
+cd SkillSuri
 ```
 
 Run **one** of these in the cloned repository:
