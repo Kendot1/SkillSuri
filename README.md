@@ -21,7 +21,9 @@ git clone https://github.com/Kendot1/SkillSuri.git
 cd SkillSuri
 ```
 
-Run **one** of these in the cloned repository:
+**Try the menu offline.** From the tool folder, run `python3 -B picker.py --lock try-picks.json` (Windows: `py -3 -B picker.py --lock try-picks.json`). Use a filename that doesn't exist. At **Choose field numbers**, press **Enter** without selecting a field. You'll see `Cancelled; no lockfile created.` This first run neither contacts GitHub nor writes a file.
+
+**Ready to search GitHub?** Run **one** of these in the cloned repository:
 
 | Your terminal | Command |
 | --- | --- |
@@ -40,7 +42,7 @@ Omit `--field` for the field menu; pressing Enter at that first prompt exits wit
 
 The installer accepts a narrow format: the skill folder must contain **only** a non-executable `SKILL.md` with simple name/description metadata and a same-folder `LICENSE`, `LICENSE.md`, or `LICENSE.txt`. Skills with scripts, extra files, or only a repository-level license can be useful references but are not installable here.
 
-Run the commands from the tool checkout. In the first command, replace `OWNER/REPO`, `FULL_COMMIT`, and `PATH/TO/SKILL.md` with the three values from **one** entry in `picks.json`. Replace `../my-project` with an existing trusted project folder. Keep the review file **outside** that project; use a new filename.
+Run the commands from the tool checkout. In the first command, replace `OWNER/REPO`, `FULL_COMMIT`, and `PATH/TO/SKILL.md` with the three values from **one** entry in `picks.json`. Replace `../my-project` with an existing trusted project folder. Keep the review file **outside** that project; use a new filename. For a reminder of these inputs at the terminal, run `python3 install_skill.py prepare --help`.
 
 ```text
 python3 install_skill.py prepare OWNER/REPO FULL_COMMIT "PATH/TO/SKILL.md" --project "../my-project" --review candidate-review.json
