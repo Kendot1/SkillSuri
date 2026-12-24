@@ -184,8 +184,27 @@ def stage(repository, commit, path, project, plan_file, fetch=None):
     data = canonical(plan)
     if len(data) > MAX_PLAN:
         raise InstallError("review file exceeds size limit")
-    with review_path.open("xb") as out:
-        out.write(data)
+    staged = None
+    try:
+        # Publish only a complete, closed sibling. A failed write must not
+        # occupy the requested review name, and an existing/racing review
+        # must never be replaced.
+        with tempfile.NamedTemporaryFile(dir=review_path.parent, prefix=".skillsuri-review-",
+                                         delete=False) as out:
+            staged = Path(out.name)
+            if out.write(data) != len(data):
+                raise OSError("incomplete skill review write")
+            out.flush()
+            os.fsync(out.fileno())
+        if os.name == "nt":
+            os.rename(staged, review_path)
+            staged = None
+        else:
+            # POSIX rename replaces existing files; a hard link does not.
+            os.link(staged, review_path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
     return hashlib.sha256(data).hexdigest()
 
 
