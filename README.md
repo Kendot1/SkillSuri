@@ -42,7 +42,7 @@ Omit `--field` for the field menu; pressing Enter at that first prompt exits wit
 
 The installer accepts a narrow format: the skill folder must contain **only** a non-executable `SKILL.md` with simple name/description metadata and a same-folder `LICENSE`, `LICENSE.md`, or `LICENSE.txt`. Skills with scripts, extra files, or only a repository-level license can be useful references but are not installable here.
 
-Run the commands from the tool checkout. In the first command, replace `OWNER/REPO`, `FULL_COMMIT`, and `PATH/TO/SKILL.md` with the three values from **one** entry in `picks.json`. Replace `../my-project` with an existing trusted project folder. Keep the review file **outside** that project; use a new filename. For a reminder of these inputs at the terminal, run `python3 install_skill.py prepare --help`.
+Run the commands from the tool checkout. In the first command, replace `OWNER/REPO`, `FULL_COMMIT`, and `PATH/TO/SKILL.md` with the three values from **one** entry in `picks.json`. Replace `../my-project` with an existing trusted project folder. Keep the review file **outside** that project; use a new filename. A failed write before publication leaves that filename free to retry; existing or concurrently published reviews are never replaced. On macOS/Linux the review directory must support hard links; on Windows preparation uses a no-replace rename. For a reminder of these inputs at the terminal, run `python3 install_skill.py prepare --help`.
 
 ```text
 python3 install_skill.py prepare OWNER/REPO FULL_COMMIT "PATH/TO/SKILL.md" --project "../my-project" --review candidate-review.json

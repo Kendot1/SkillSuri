@@ -1,12 +1,15 @@
 """Synthetic installation fixtures; no third-party content or network."""
 import base64
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
+import errno
 import hashlib
 import io
 import json
 from pathlib import Path
 import stat
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -111,6 +114,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(str(self.project), read["project"])
         self.assertEqual(MARKDOWN, read["markdown"])
         self.assertEqual(LICENSE, read["license_text"])
+        self.assertEqual(installer.canonical(read), data)
+        self.assertEqual(1, self.plan.stat().st_nlink)
         self.fetch.assert_called_once_with(REPOSITORY, COMMIT, MARKER)
 
     def test_source_preview_names_shared_destination_without_install_or_agent_selection(self):
@@ -185,6 +190,94 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.stage()
         self.assertEqual(b"Keep the existing fake plan.\n", self.plan.read_bytes())
+        self.assert_project_unmodified()
+
+    def test_stage_partial_short_and_close_failure_leave_no_review_and_allow_retry(self):
+        original = tempfile.NamedTemporaryFile
+
+        class FailingOutput:
+            def __init__(self, *args, failure, **kwargs):
+                self.output = original(*args, **kwargs)
+                self.name = self.output.name
+                self.failure = failure
+
+            def __enter__(self):
+                self.output.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                self.output.__exit__(*args)
+                if self.failure == "close":
+                    raise OSError(errno.ENOSPC, "synthetic close failure")
+
+            def write(self, data):
+                if self.failure in {"partial", "short"}:
+                    self.output.write(data[:64])
+                    self.output.flush()
+                    if self.failure == "partial":
+                        raise OSError(errno.ENOSPC, "synthetic disk full")
+                    return 64
+                return self.output.write(data)
+
+            def flush(self):
+                return self.output.flush()
+
+            def fileno(self):
+                return self.output.fileno()
+
+        for failure in ("partial", "short", "close"):
+            with self.subTest(failure=failure):
+                with patch.object(installer.tempfile, "NamedTemporaryFile",
+                                  side_effect=lambda *a, **kw: FailingOutput(*a, failure=failure, **kw)):
+                    with self.assertRaises(OSError):
+                        self.stage()
+                self.assertEqual({self.project}, set(self.raw_root.iterdir()))
+                self.assert_project_unmodified()
+                rid = self.stage()
+                self.assertEqual(rid, hashlib.sha256(self.plan.read_bytes()).hexdigest())
+                self.assertEqual(1, self.plan.stat().st_nlink)
+                self.plan.unlink()
+
+    def test_stage_sync_failure_and_publication_error_leave_no_review(self):
+        publish = "rename" if installer.os.name == "nt" else "link"
+        for operation in ("fsync", publish):
+            with self.subTest(operation=operation), \
+                 patch.object(installer.os, operation, side_effect=OSError("synthetic write failure")):
+                with self.assertRaises(OSError):
+                    self.stage()
+                self.assertEqual({self.project}, set(self.raw_root.iterdir()))
+                self.assert_project_unmodified()
+        rid = self.stage()
+        self.assertEqual(rid, hashlib.sha256(self.plan.read_bytes()).hexdigest())
+
+    def test_stage_concurrent_review_publish_has_one_complete_winner(self):
+        count = 6
+        barrier = threading.Barrier(count)
+
+        def candidate(index):
+            commit = str(index + 1) * 40
+            markdown = MARKDOWN + f"\nFictional revision {index}.\n"
+
+            def fetch(*args):
+                barrier.wait(timeout=15)
+                return markdown, LICENSE_NAME, LICENSE
+
+            try:
+                return index, self.stage(commit=commit, fetch=fetch)
+            except FileExistsError:
+                return index, None
+
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            outcomes = list(pool.map(candidate, range(count)))
+        winners = [(index, rid) for index, rid in outcomes if rid is not None]
+        self.assertEqual(1, len(winners))
+        index, rid = winners[0]
+        approved, actual_id = installer.load_review(self.plan)
+        self.assertEqual(rid, actual_id)
+        self.assertEqual(str(index + 1) * 40, approved["commit"])
+        self.assertEqual(MARKDOWN + f"\nFictional revision {index}.\n", approved["markdown"])
+        self.assertEqual(1, self.plan.stat().st_nlink)
+        self.assertEqual({self.project, self.plan}, set(self.raw_root.iterdir()))
         self.assert_project_unmodified()
 
     def test_existing_skill_added_after_review_is_never_replaced(self):
