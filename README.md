@@ -51,7 +51,14 @@ python3 install_skill.py preview --review candidate-review.json
 
 The preview shows the Markdown, license, project, shared install destination, and review ID. Nothing is installed. If the instructions or license don’t fit, stop.
 
-**Before you install: compare two revisions of the same skill.** If you prepare a newer pinned commit into a separate review file for the same project, keep both source review IDs from their previews. Compare the two local files without contacting GitHub or installing either one:
+**Before you install: compare two revisions of the same skill.** Keep `candidate-review.json` and its exact source `Review ID` from the first preview (`FIRST_REVIEW_ID`). To review another revision, find a different full commit for the same repository and exact `SKILL.md` path (for example, run the picker with a new shortlist filename and check the matching entry). Prepare it in the same project into a new review file outside that project. Use the full pinned commit ID, not a branch or tag:
+
+```text
+python3 install_skill.py prepare OWNER/REPO NEW_FULL_COMMIT "PATH/TO/SKILL.md" --project "../my-project" --review newer-review.json
+python3 install_skill.py preview --review newer-review.json
+```
+
+Preparing contacts GitHub; previewing is local. Neither installs anything. Keep the exact source `Review ID` from the second preview (`NEWER_REVIEW_ID`), not the Git commit ID or a target `preview_id`. Compare the two local files without contacting GitHub:
 
 ```text
 python3 compare_skill_reviews.py --project "../my-project" --before candidate-review.json --before-id FIRST_REVIEW_ID --after newer-review.json --after-id NEWER_REVIEW_ID
@@ -59,7 +66,16 @@ python3 compare_skill_reviews.py --project "../my-project" --before candidate-re
 
 Add `--json` for a machine-readable report. This checks the exact retained `skill-review-v1` IDs and compares the source commit, selection description, other frontmatter, instruction body, license and file fingerprints. It distinguishes byte-for-byte identical reviews, the same files with a different review ID, and changed files. This is a comparison of revisions of **one** skill at the same repository/path and project, not a ranking of unrelated skills. Formatting and newline changes count as changes; unsupported review schemas or conflicting files claimed for the same commit are rejected. The summary includes no Markdown, license text or local project/review paths. It does not authenticate GitHub content, certify the skill’s safety, or authorize installation or activation. Read both original previews before deciding. Use the [installed skill lifecycle guide](SKILL-LIFECYCLE.md) instead when comparing a candidate with existing installed files.
 
-**Check your agent’s destination before approving.** From this checkout, inspect the destination without writing to it. Use the `REVIEW_ID` from the source preview above:
+**Choose a review before continuing.** Comparison does not select a revision or change which file an install command uses. If you only prepared one review, use that file and its source `Review ID`. If you compared two, decide after reading both:
+
+| Chosen revision | Review file | Matching source Review ID |
+| --- | --- | --- |
+| First | `candidate-review.json` | `FIRST_REVIEW_ID` |
+| Other | `newer-review.json` | `NEWER_REVIEW_ID` |
+
+The remaining examples use `candidate-review.json` and `REVIEW_ID` from its own source preview. If you chose the other revision, substitute **both** `newer-review.json` and its matching `NEWER_REVIEW_ID` in every target preview, install and verification command; never mix the two pairs. Neither a comparison result nor a target preview ID authorizes installation.
+
+**Check your agent’s destination before approving.** From this checkout, inspect the chosen review's destination without writing to it. For example, if you chose the first review:
 
 ```text
 python3 preview_skill_target.py --agent codex --project "../my-project" --review candidate-review.json --source-review-id REVIEW_ID
@@ -67,7 +83,7 @@ python3 preview_skill_target.py --agent codex --project "../my-project" --review
 
 `codex`, `gemini-cli`, and `grok-agents-window-local` all point to the **same** `.agents/skills/<name>/` folder. For Claude Code, use `--agent claude-code` to preview `.claude/skills/<name>/`. You can [review that target](docs/TARGET-BOUND-REVIEW.md) and [verify an existing copy](docs/VERIFY-TARGET-BYTES.md), but there is **no Claude installer**. See [agent compatibility](docs/AGENT-COMPATIBILITY.md) for other cases. An older archive may lack the preview scripts; don’t substitute the shared install for a target check.
 
-Only if you want the shared `.agents/skills/` destination, use the original source `REVIEW_ID` below, **not** the target preview’s `preview_id`:
+Only if you want the shared `.agents/skills/` destination, approve the chosen review using its matching source `REVIEW_ID`, **not** the target preview’s `preview_id`. The example below installs the first review; if you chose the other revision, replace both the filename and ID in both commands:
 
 ```text
 python3 install_skill.py install --review candidate-review.json --project "../my-project" --approve REVIEW_ID
