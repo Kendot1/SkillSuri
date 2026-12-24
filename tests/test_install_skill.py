@@ -134,6 +134,56 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(before, self.plan.read_bytes())
         self.assert_project_unmodified()
 
+    def test_recursive_review_json_refuses_before_preview_install_or_package(self):
+        import pack_skills
+
+        # Well below the byte cap, but too deep for some JSON decoders.
+        malformed = b"[" * 10000 + b"null" + b"]" * 10000
+        self.assertLess(len(malformed), installer.MAX_PLAN)
+        self.plan.write_bytes(malformed)
+        rid = hashlib.sha256(malformed).hexdigest()
+        selection = self.raw_root / "picks.json"
+        selection.write_text(json.dumps({"format": "skill-selection-v1", "skills": [
+            {"repository": REPOSITORY, "commit": COMMIT, "path": MARKER}]}))
+        archive = self.raw_root / "pack.zip"
+        commands = [
+            (installer.main, ["preview", "--review", str(self.plan)], "Install"),
+            (installer.main, ["install", "--review", str(self.plan), "--project", str(self.project),
+                              "--approve", rid], "Install"),
+            (pack_skills.main, ["--selection", str(selection), "--include", str(self.plan), rid,
+                                "--output", str(archive), "--confirm-license-rights"], "Packaging"),
+        ]
+        loads = json.loads
+
+        def recurse_on_review(data, *args, **kwargs):
+            if data == malformed:
+                raise RecursionError("private internal parser context")
+            return loads(data, *args, **kwargs)
+
+        # Exercise the actual decoder as well as its recursion failure path
+        # deterministically across Python versions with differing depth limits.
+        for simulated in (False, True):
+            guard = (patch.object(installer.json, "loads", side_effect=recurse_on_review)
+                     if simulated else contextlib.nullcontext())
+            with guard, patch.object(installer, "fetch_skill",
+                                     side_effect=AssertionError("no source fetch")), \
+                 patch.object(pack_skills, "fetch_skill",
+                              side_effect=AssertionError("no package source fetch")):
+                for command, arguments, label in commands:
+                    with self.subTest(command=arguments[0], simulated=simulated), \
+                         contextlib.redirect_stdout(io.StringIO()) as out, \
+                         contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(1, command(arguments))
+                        self.assertEqual("", out.getvalue())
+                        expected = f"{label} stopped: invalid or modified review file encoding\n"
+                        if simulated:
+                            self.assertEqual(expected, err.getvalue())
+                        else:
+                            self.assertIn(err.getvalue(), (expected, f"{label} stopped: invalid review file\n"))
+                        self.assertEqual(malformed, self.plan.read_bytes())
+                        self.assertFalse(archive.exists())
+                        self.assert_project_unmodified()
+
     def test_apply_exact_review_rechecks_pinned_markdown_and_license_nonexecutably(self):
         approval = self.stage()
         with patch.object(installer, "GitHub", side_effect=AssertionError("fixture must not contact GitHub")):

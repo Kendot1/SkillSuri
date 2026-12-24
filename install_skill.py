@@ -217,10 +217,15 @@ def load_review(plan_file):
         data = stream.read(MAX_PLAN + 1)
     if len(data) > MAX_PLAN:
         raise InstallError("review file exceeds size limit")
-    plan = json.loads(data)
-    validate(plan)
-    if data != canonical(plan):
-        raise InstallError("invalid or modified review file encoding")
+    try:
+        plan = json.loads(data)
+        validate(plan)
+        if data != canonical(plan):
+            raise InstallError("invalid or modified review file encoding")
+    except RecursionError:
+        # An adversarially deep JSON value can fail within the byte limit.
+        # Refuse it before preview, source re-fetch, install or package output.
+        raise InstallError("invalid or modified review file encoding") from None
     return plan, hashlib.sha256(data).hexdigest()
 
 
