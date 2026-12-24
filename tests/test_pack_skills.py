@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -60,6 +62,37 @@ class PackTests(unittest.TestCase):
         self.output.unlink()
         self.make()
         self.assertEqual(self.output.read_bytes(), first)
+
+    def test_recursive_selection_refuses_before_reading_reviews_or_fetching(self):
+        import pack_skills
+
+        malformed = b"[" * 10000 + b"null" + b"]" * 10000
+        self.assertLess(len(malformed), pack_skills.MAX_SELECTION_BYTES)
+        self.selection.write_bytes(malformed)
+        missing_review = self.root / "not-opened.json"
+        args = ["--selection", str(self.selection), "--include", str(missing_review), "0" * 64,
+                "--output", str(self.output), "--confirm-license-rights"]
+        # Real decoder refusal, plus deterministic recursion across runtime depth limits.
+        for simulated in (False, True):
+            guard = (patch.object(pack_skills.json, "loads", side_effect=RecursionError("internal parser"))
+                     if simulated else contextlib.nullcontext())
+            with self.subTest(simulated=simulated), guard, \
+                 patch.object(pack_skills, "load_review", side_effect=AssertionError("no review read")), \
+                 patch.object(pack_skills, "fetch_skill", side_effect=AssertionError("no source fetch")), \
+                 contextlib.redirect_stdout(io.StringIO()) as out, \
+                 contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(1, pack_skills.main(args))
+                self.assertEqual("", out.getvalue())
+                expected = "Packaging stopped: invalid selection\n"
+                if simulated:
+                    self.assertEqual(expected, err.getvalue())
+                else:
+                    self.assertIn(err.getvalue(), (expected, "Packaging stopped: unsupported selection format\n"))
+                self.assertEqual(malformed, self.selection.read_bytes())
+                self.assertFalse(missing_review.exists())
+                self.assertFalse(self.output.exists())
+                self.assertEqual([], list(self.project.iterdir()))
+                self.assertEqual({self.project, self.selection}, set(self.root.iterdir()))
 
     def test_needs_rights_and_each_matching_approval_before_any_fetch(self):
         self.include("frontend-review")

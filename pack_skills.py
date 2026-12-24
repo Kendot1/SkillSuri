@@ -32,7 +32,11 @@ def load_selection(path):
         raw = stream.read(MAX_SELECTION_BYTES + 1)
     if len(raw) > MAX_SELECTION_BYTES:
         raise InstallError("selection file is too large")
-    selection = json.loads(raw)
+    try:
+        selection = json.loads(raw)
+    except RecursionError:
+        # The byte cap does not bound JSON nesting. Refuse before reading any review.
+        raise InstallError("invalid selection") from None
     if not isinstance(selection, dict) or selection.get("format") != "skill-selection-v1":
         raise InstallError("unsupported selection format")
     records = selection.get("skills")
