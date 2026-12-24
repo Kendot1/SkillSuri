@@ -51,6 +51,14 @@ python3 install_skill.py preview --review candidate-review.json
 
 The preview shows the Markdown, license, project, shared install destination, and review ID. Nothing is installed. If the instructions or license don’t fit, stop.
 
+**Before you install: compare two revisions of the same skill.** If you prepare a newer pinned commit into a separate review file for the same project, keep both source review IDs from their previews. Compare the two local files without contacting GitHub or installing either one:
+
+```text
+python3 compare_skill_reviews.py --project "../my-project" --before candidate-review.json --before-id FIRST_REVIEW_ID --after newer-review.json --after-id NEWER_REVIEW_ID
+```
+
+Add `--json` for a machine-readable report. This checks the exact retained `skill-review-v1` IDs and compares the source commit, selection description, other frontmatter, instruction body, license and file fingerprints. It distinguishes byte-for-byte identical reviews, the same files with a different review ID, and changed files. This is a comparison of revisions of **one** skill at the same repository/path and project, not a ranking of unrelated skills. Formatting and newline changes count as changes; unsupported review schemas or conflicting files claimed for the same commit are rejected. The summary includes no Markdown, license text or local project/review paths. It does not authenticate GitHub content, certify the skill’s safety, or authorize installation or activation. Read both original previews before deciding. Use the [installed skill lifecycle guide](SKILL-LIFECYCLE.md) instead when comparing a candidate with existing installed files.
+
 **Check your agent’s destination before approving.** From this checkout, inspect the destination without writing to it. Use the `REVIEW_ID` from the source preview above:
 
 ```text
