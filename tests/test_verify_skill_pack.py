@@ -4,8 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
-import sys
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -66,15 +65,26 @@ class PackVerificationTests(unittest.TestCase):
     def snapshot(self):
         return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
+    @staticmethod
+    def invoke_cli(args):
+        # Exercise the actual CLI entry point without launching a child process;
+        # the maintained offline CI audit hook deliberately denies subprocesses.
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                status = pack_verify.main(args)
+            except SystemExit as exit_status:
+                status = exit_status.code
+        return SimpleNamespace(returncode=status, stdout=out.getvalue(), stderr=err.getvalue())
+
     def cli(self, *extra, archive=None, digest=None, reviews=None, with_json=True):
-        args = [sys.executable, "-B", str(Path(pack_verify.__file__).resolve()),
-                "--archive", str(archive or self.archive), "--selection", str(self.selection),
+        args = ["--archive", str(archive or self.archive), "--selection", str(self.selection),
                 "--selection-sha256", digest if digest is not None else self.digest]
         for review, token in self.reviews if reviews is None else reviews:
             args += ["--include", str(review), token]
         if with_json:
             args.append("--json")
-        return subprocess.run(args + list(extra), cwd=self.root, capture_output=True, text=True, check=False)
+        return self.invoke_cli(args + list(extra))
 
     def test_exact_golden_v1_pack_and_public_report(self):
         self.fixtures()
@@ -363,8 +373,7 @@ class PackVerificationTests(unittest.TestCase):
         self.assertEqual(mismatch.returncode, 1)
         self.assertEqual(json.loads(mismatch.stdout)["status"], "different_bytes")
         self.assertEqual(mismatch.stderr, "")
-        bad = subprocess.run([sys.executable, "-B", str(Path(pack_verify.__file__).resolve())],
-                             cwd=self.root, capture_output=True, text=True, check=False)
+        bad = self.invoke_cli([])
         self.assertEqual(bad.returncode, 2)
         self.assertEqual(bad.stdout, "")
 
@@ -373,9 +382,7 @@ class PackVerificationTests(unittest.TestCase):
         marker = str(self.root / "PRIVATE-TIMELINE-CLI-MARKER")
         expected = "Pack verification stopped: invalid arguments; use --help.\n"
         extra = self.cli("--bogus", marker)
-        missing = subprocess.run([sys.executable, "-B", str(Path(pack_verify.__file__).resolve()),
-                                  "--archive", marker, "--include", marker, self.reviews[0][1]],
-                                 cwd=self.root, capture_output=True, text=True, check=False)
+        missing = self.invoke_cli(["--archive", marker, "--include", marker, self.reviews[0][1]])
         abbreviated = self.cli("--selection-sha", marker)
         for result in (extra, missing, abbreviated):
             self.assertEqual(result.returncode, 2)
@@ -383,8 +390,7 @@ class PackVerificationTests(unittest.TestCase):
             self.assertEqual(result.stderr, expected)
             self.assertNotIn(marker, result.stderr)
             self.assertNotIn(self.reviews[0][1], result.stderr)
-        help_result = subprocess.run([sys.executable, "-B", str(Path(pack_verify.__file__).resolve()), "--help"],
-                                     cwd=self.root, capture_output=True, text=True, check=False)
+        help_result = self.invoke_cli(["--help"])
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("--selection-sha256", help_result.stdout)
         self.assertIn("--archive", help_result.stdout)
