@@ -37,6 +37,26 @@ python skill_receipts.py check --project "/path/to/project" --skill SKILL_NAME -
 
 A successful `record` exits `0`. Receipt operations stop on inaccessible or unsafe ancestor paths, and `check` stops on a malformed or mismatched receipt, with exit `1` and no result JSON. Invalid CLI usage exits `2`. Aside from explicit `record`, the commands are read-only. They do not contact GitHub, read credentials, or execute, install, update, restore, or remove skills. Receipt operations allow at most 512 direct entries in the receipt directory, counting unrelated files. `record` rejects a new receipt if the directory is already full. Do not run overlapping `record` calls or allow other changes during an operation: hard-link publication prevents overwriting a filename, but does not lock the directory or reserve capacity. Integrity checks do not authenticate publishers, certify licensing or safety, or determine who controls the local directory.
 
+
+## Diagnose several installed skills before updating
+
+If you retained the receipt IDs from `record`, check one to eight explicitly selected skills in a single offline command:
+
+```sh
+python skill_doctor.py --project "/path/to/project" --include SKILL_NAME RECEIPT_ID
+```
+
+Repeat `--include` for each selected skill, always supplying its separately retained original receipt ID (not an ID copied from the current receipt list). A matching selection prints a short readable report, and `--json` emits structured diagnostics. No original review contents, receipt IDs, absolute paths, or unselected entry names are printed.
+
+- **MATCH:** the existing receipt verifier found exact matching installed bytes for this selection and no unsafe entries in its inspected scope.
+- **DRIFT:** expected files are missing or altered, or extra entries were found. Review the original retained evidence before any update.
+- **UNSAFE:** a required path/entry or sibling is unsafe to inspect or accept. Stop and inspect the trusted local project without following links.
+- **UNVERIFIABLE:** the receipt or local evidence cannot be checked (for example a missing receipt, changed ID, wrong project, or inaccessible file). Find the original evidence; don't adopt an ID from a suspect file.
+
+Each selected skill is reported even if another fails. For a check that did not reach installed bytes, file details are unavailable, not zero. The summary counts unselected direct entries by type when the existing verifier inspected them, without opening their contents or unselected receipts. If this inventory changes between checks, the command reports an inconsistent inventory and refuses a successful result. This is not an atomic snapshot or a whole-project safety audit; use an idle trusted local project. An exact selected match is not proof about unselected skills, upstream changes, license rights, or safety.
+
+Exit `0` means all explicitly selected checks matched and their observed unselected inventory was consistent, `1` means attention is required, and `2` means invalid arguments. The doctor never contacts GitHub, installs, executes, repairs, records, updates, removes, or adopts a skill. To investigate more deeply, use the existing per-skill `skill_receipts.py check` and original source review commands.
+
 ## Preview a proposed update
 
 Use a separately retained ID for the current receipt and a prepared candidate review outside the project, for the same local checkout, skill, repository and path. Take the candidate's exact review ID from `install_skill.py preview`; providing it here does not authorize installation. No original install review or network access is required.
