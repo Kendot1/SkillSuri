@@ -39,6 +39,7 @@ The demo creates a fictional review and pack in a temporary directory, checks it
 | Compare two source reviews | `python3 compare_skill_reviews.py --help` |
 | Check the agent's destination, then approve and verify if eligible | `python3 preview_skill_target.py --help`, `python3 install_skill.py install --help`, `python3 verify_skill.py --help` |
 | Package reviewed skills or verify a saved pack | `python3 pack_skills.py --help`, `python3 verify_skill_pack.py --help` |
+| Diagnose multiple installed skills before updating | `python3 skill_doctor.py --help` |
 | Record or review an installed skill's lifecycle | [Installed skill lifecycle guide](SKILL-LIFECYCLE.md) |
 
 
