@@ -21,6 +21,27 @@ git clone https://github.com/Kendot1/SkillSuri.git
 cd SkillSuri
 ```
 
+**Try a successful offline example.** No GitHub requests or actual skills are involved:
+
+| Your terminal | Command |
+| --- | --- |
+| Windows Command Prompt or PowerShell | `py -3 -B examples/offline_pack_demo.py` |
+| macOS or Linux | `python3 -B examples/offline_pack_demo.py` |
+
+The demo creates a fictional review and pack in a temporary directory, checks its exact bytes, and shows a modified selection being refused using its original retained hash. It deletes the temporary files and never installs or executes a skill. Its fictional review and IDs do not approve a real skill. Use a normal local temporary directory (the existing review/pack filesystem requirements still apply).
+
+**Which command do I need?** All help commands below work offline from this checkout. On Windows replace `python3` with `py -3`.
+
+| I want to... | Start with |
+| --- | --- |
+| Find and shortlist skills | `python3 picker.py --help` or `python3 discover.py --help` |
+| Review exact source before an install | `python3 install_skill.py prepare --help` and `python3 install_skill.py preview --help` |
+| Compare two source reviews | `python3 compare_skill_reviews.py --help` |
+| Check the agent's destination, then approve and verify if eligible | `python3 preview_skill_target.py --help`, `python3 install_skill.py install --help`, `python3 verify_skill.py --help` |
+| Package reviewed skills or verify a saved pack | `python3 pack_skills.py --help`, `python3 verify_skill_pack.py --help` |
+| Record or review an installed skill's lifecycle | [Installed skill lifecycle guide](SKILL-LIFECYCLE.md) |
+
+
 **Try the menu offline.** From the tool folder, run `python3 -B picker.py --lock try-picks.json` (Windows: `py -3 -B picker.py --lock try-picks.json`). Use a filename that doesn't exist. At **Choose field numbers**, press **Enter** without selecting a field. You'll see `Cancelled; no lockfile created.` This first run neither contacts GitHub nor writes a file.
 
 **Ready to search GitHub?** Run **one** of these in the cloned repository:
