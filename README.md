@@ -98,6 +98,26 @@ Installation re-fetches the pinned files, refuses an existing skill folder, and 
 - **Package your picks:** after preparing and previewing each one, run `python3 pack_skills.py --selection picks.json --include candidate-review.json REVIEW_ID --output my-skills.zip --confirm-license-rights`. Repeat `--include` for every selected skill. Confirm only after checking your rights. The ZIP retains licenses and source pins; it isn't installed or published.
 - **Maintain a project:** the [installed skill lifecycle guide](SKILL-LIFECYCLE.md) covers recording a receipt, verifying installed files, exporting an installed-skill lockfile, and previewing updates, removal, and manual restore. Installation doesn't create a receipt automatically. There is **no automatic update, removal, or rollback command**. The [transaction design](docs/SAME-SLOT-TRANSACTION.md) describes proposed work, not a shipped installer.
 
+## Verify a reviewed skill pack offline
+
+Before packaging or transferring a pack, retain the original picker's selection file and its exact SHA-256 separately in a trusted place. For example, immediately after creating `picks.json`, print its digest (on Windows use `py -3` instead of `python3`):
+
+```text
+python3 -B -c "import hashlib,pathlib; print(hashlib.sha256(pathlib.Path('picks.json').read_bytes()).hexdigest())"
+```
+
+Also keep **all** of the original source reviews and their separately retained exact review IDs. Review files contain the original project path and reviewed text, so keep them private. Do not recover approval IDs from a suspect file or edit a review's project path. V1 reviews use the original platform's absolute path syntax; verify with that platform if the review cannot be validated on another OS.
+
+After copying or storing the ZIP, compare it with the independently retained evidence:
+
+```text
+python3 -B verify_skill_pack.py --archive my-skills.zip --selection picks.json --selection-sha256 SELECTION_SHA256 --include candidate-review.json REVIEW_ID
+```
+
+Repeat `--include` once for every selected skill (one to eight). This regenerates the exact deterministic `reviewed-skill-pack-v1` archive in memory from the retained selection and reviews, then compares raw bytes. It never trusts the input ZIP's own manifest or opens its entries, decompresses them, or extracts anything. Even a re-zipped copy with the same member contents may differ because this is an exact pack representation check. A matching archive does not establish who made it, authenticate GitHub or a publisher, certify instructions, establish license rights, or authorize installation. Use the separate source-review and install workflow for any later activation.
+
+Add `--json` for a machine-readable report. The expected archive digest, sizes, source pins and **expected** member file fingerprints are reported, not an inventory of an untrusted ZIP. The command returns `0` for an exact match, `1` with a report when archive bytes differ, `1` without a result for invalid, unsafe or unverifiable inputs, and `2` for incorrect arguments. If the ZIP is larger than the expected bytes, the read stops after one extra byte and the report leaves the actual full digest and size unavailable. No network request or project write is made. Use trusted ordinary local files and avoid concurrent changes: the bounded verifier refuses links, reparse points and multiply linked files and rechecks file identity; these checks are not a filesystem sandbox or guarantee against hostile concurrent changes or every storage alias.
+
 ## Contribute
 
 Run the fixtures from the repository root with `python3 -B -m unittest discover -s tests -v`. They use synthetic data and don't need GitHub access. See the [contributing guide](CONTRIBUTING.md) for CI and [security policy](SECURITY.md) for private reporting. The tool is [MIT-licensed](LICENSE); linked skills keep their own terms.
