@@ -23,13 +23,8 @@ def key(record):
     return (record.get("repository"), record.get("commit"), record.get("path"))
 
 
-def load_selection(path):
-    file = Path(path)
-    info = file.lstat()
-    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-        raise InstallError("expected a regular selection file")
-    with file.open("rb") as stream:
-        raw = stream.read(MAX_SELECTION_BYTES + 1)
+def parse_selection(raw):
+    """Validate the retained V1 selection bytes without opening a path."""
     if len(raw) > MAX_SELECTION_BYTES:
         raise InstallError("selection file is too large")
     try:
@@ -55,20 +50,23 @@ def load_selection(path):
     return result
 
 
-def build(selection_file, reviews, output, *, rights_confirmed, fetch=None):
-    if rights_confirmed is not True:
-        raise InstallError("confirm that all licenses permit your intended packaging and distribution")
-    selected = load_selection(selection_file)
+def load_selection(path):
+    file = Path(path)
+    info = file.lstat()
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        raise InstallError("expected a regular selection file")
+    with file.open("rb") as stream:
+        raw = stream.read(MAX_SELECTION_BYTES + 1)
+    return parse_selection(raw)
+
+
+def collect_plans(selected, reviews, read_review):
+    """Match each explicit retained review ID and pin to the selection."""
     if len(reviews) != len(selected):
         raise InstallError("provide one approved review per selected skill")
-    supplied = Path(output)
-    target = real_directory(supplied.parent) / supplied.name
-    if target.exists() or target.is_symlink():
-        raise InstallError("output already exists; nothing was overwritten")
-
     plans = {}
     for review, token in reviews:
-        plan, digest = load_review(review)
+        plan, digest = read_review(review)
         if digest != token:
             raise InstallError("review ID does not match the exact approval")
         repo, commit, path = key(plan)
@@ -76,8 +74,10 @@ def build(selection_file, reviews, output, *, rights_confirmed, fetch=None):
         if normalized not in selected or normalized in plans:
             raise InstallError("approved reviews and selections do not match")
         plans[normalized] = plan
-    files = {}
-    metadata = []
+    return plans
+
+
+def ordered_plans(plans):
     names = set()
     for pin in sorted(plans):
         plan = plans[pin]
@@ -85,9 +85,14 @@ def build(selection_file, reviews, output, *, rights_confirmed, fetch=None):
         if name in names:
             raise InstallError("two selected skills use the same destination folder name")
         names.add(name)
-        expected = (plan["markdown"], plan["license_file"], plan["license_text"])
-        if (fetch or fetch_skill)(*key(plan)) != expected:
-            raise InstallError("reviewed bytes do not match the pinned source")
+        yield name, plan
+
+
+def render_pack(plans):
+    """Render exact V1 package bytes from matched reviews, without source I/O."""
+    files = {}
+    metadata = []
+    for name, plan in ordered_plans(plans):
         skill_path = f"skills/{name}/SKILL.md"
         license_path = f"skills/{name}/{plan['license_file']}"
         skill_bytes = files[skill_path] = raw_text(plan["markdown"])
@@ -111,11 +116,31 @@ def build(selection_file, reviews, output, *, rights_confirmed, fetch=None):
             member.create_system = 3
             member.external_attr = 0o100644 << 16
             out.writestr(member, data)
+    return metadata, files, archive.getvalue()
+
+
+def build(selection_file, reviews, output, *, rights_confirmed, fetch=None):
+    if rights_confirmed is not True:
+        raise InstallError("confirm that all licenses permit your intended packaging and distribution")
+    selected = load_selection(selection_file)
+    if len(reviews) != len(selected):
+        raise InstallError("provide one approved review per selected skill")
+    supplied = Path(output)
+    target = real_directory(supplied.parent) / supplied.name
+    if target.exists() or target.is_symlink():
+        raise InstallError("output already exists; nothing was overwritten")
+
+    plans = collect_plans(selected, reviews, load_review)
+    for _, plan in ordered_plans(plans):
+        expected = (plan["markdown"], plan["license_file"], plan["license_text"])
+        if (fetch or fetch_skill)(*key(plan)) != expected:
+            raise InstallError("reviewed bytes do not match the pinned source")
+    metadata, _, archive = render_pack(plans)
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".reviewed-pack-", delete=False) as out:
             tmp = Path(out.name)
-            out.write(archive.getbuffer())
+            out.write(archive)
         os.link(tmp, target)
     finally:
         if tmp is not None:
