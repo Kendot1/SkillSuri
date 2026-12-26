@@ -40,6 +40,8 @@ A successful `record` exits `0`. Receipt operations stop on inaccessible or unsa
 
 ## Diagnose several installed skills before updating
 
+New to receipts? From the SkillSuri checkout, run `python3 -B examples/offline_doctor_demo.py` (Windows: `py -3 -B examples/offline_doctor_demo.py`). It creates and cleans only a fictional temporary project, shows MATCH and DRIFT, and demonstrates why the next read-only lockfile preview is refused after drift. Use an ordinary local temporary directory with existing receipt filesystem support; no real skill or approval is involved.
+
 If you retained the receipt IDs from `record`, check one to eight explicitly selected skills in a single offline command:
 
 ```sh
@@ -55,7 +57,7 @@ Repeat `--include` for each selected skill, always supplying its separately reta
 
 Each selected skill is reported even if another fails. For a check that did not reach installed bytes, file details are unavailable, not zero. The summary counts unselected direct entries by type when the existing verifier inspected them, without opening their contents or unselected receipts. If this inventory changes between checks, the command reports an inconsistent inventory and refuses a successful result. This is not an atomic snapshot or a whole-project safety audit; use an idle trusted local project. An exact selected match is not proof about unselected skills, upstream changes, license rights, or safety.
 
-Exit `0` means all explicitly selected checks matched and their observed unselected inventory was consistent, `1` means attention is required, and `2` means invalid arguments. The doctor never contacts GitHub, installs, executes, repairs, records, updates, removes, or adopts a skill. To investigate more deeply, use the existing per-skill `skill_receipts.py check` and original source review commands.
+Exit `0` means all explicitly selected checks matched and their observed unselected inventory was consistent, `1` means attention is required, and `2` means invalid arguments. The doctor never contacts GitHub, installs, executes, repairs, records, updates, removes, or adopts a skill. If every selected slot matches and you want a metadata snapshot, run the read-only `skill_lockfile.py preview` from [Export a metadata-only lockfile](#export-a-metadata-only-lockfile), with the same original retained IDs and selection. If any slot drifts, is unsafe or cannot be verified, stop and investigate with the existing per-skill `skill_receipts.py check` and original source review commands; do not re-record the current files to clear the warning.
 
 ## Preview a proposed update
 
