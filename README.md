@@ -30,6 +30,8 @@ cd SkillSuri
 
 The demo creates a fictional review and pack in a temporary directory, checks its exact bytes, and shows a modified selection being refused using its original retained hash. It deletes the temporary files and never installs or executes a skill. Its fictional review and IDs do not approve a real skill. Use a normal local temporary directory (the existing review/pack filesystem requirements still apply).
 
+**Try the Project Skill Doctor safely.** Run `python3 -B examples/offline_doctor_demo.py` (Windows: `py -3 -B examples/offline_doctor_demo.py`). Two fictional temporary slots first match their separately retained receipt IDs, then one is deliberately changed. The demo shows a successful read-only lockfile preview and the refusal after drift, removes its temporary files, and never touches a real project or installs a skill. No real receipt or approval is produced.
+
 **Which command do I need?** All help commands below work offline from this checkout. On Windows replace `python3` with `py -3`.
 
 | I want to... | Start with |
