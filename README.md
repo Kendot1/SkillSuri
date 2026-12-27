@@ -116,6 +116,10 @@ python3 verify_skill.py --review candidate-review.json --project "../my-project"
 
 Installation re-fetches the pinned files, refuses an existing skill folder, and copies only the reviewed Markdown and license into `.agents/skills/<name>/` in that project. It needs a filesystem that supports hard links. It does not run the skill or configure your agent: check that your agent reads that project directory. Verification runs offline and checks for changed files; it does not certify the instructions as safe.
 
+## Stop unreviewed skill changes before the next step
+
+The [portable closed skill gate](docs/PORTABLE-SKILL-GATE.md) checks the entire fixed project `.agents/skills` root against a separately retained, portable policy. A normal extra folder or one changed instruction holds even in a relocated checkout. It does not start an agent, change a CI rule, or certify safety. Try the fictional offline example: `python3 -B examples/offline_skill_gate_demo.py` (Windows: `py -3 -B examples/offline_skill_gate_demo.py`).
+
 ## Other ways to use it
 
 - **Machine-readable shortlist:** `python3 discover.py e2e --limit 3`. Read `matches`, `inspection_partial`, and `inspection_notes`. Partial and empty successful results still exit `0`; a failed top-level lookup exits `1`, and bad arguments exit `2`. To inspect a specific public repository, use `python3 discover.py frontend --repo OWNER/REPO`. See the [starter catalog](GITHUB-SKILLS.md) for examples. Discovery makes bounded anonymous requests; it never executes candidate code.

@@ -59,6 +59,10 @@ Each selected skill is reported even if another fails. For a check that did not 
 
 Exit `0` means all explicitly selected checks matched and their observed unselected inventory was consistent, `1` means attention is required, and `2` means invalid arguments. The doctor never contacts GitHub, installs, executes, repairs, records, updates, removes, or adopts a skill. If every selected slot matches and you want a metadata snapshot, run the read-only `skill_lockfile.py preview` from [Export a metadata-only lockfile](#export-a-metadata-only-lockfile), with the same original retained IDs and selection. If any slot drifts, is unsafe or cannot be verified, stop and investigate with the existing per-skill `skill_receipts.py check` and original source review commands; do not re-record the current files to clear the warning.
 
+## Refuse an unreviewed skill before proceeding
+
+The [portable closed skill gate](docs/PORTABLE-SKILL-GATE.md) is separate from Doctor and the project-bound lockfile. In one exact fixed `.agents/skills` tree it requires every entry to belong to a separately retained portable policy. Baseline creation requires the original project-bound receipts and exact matching entire root; checks in a relocated candidate use only trusted policy bytes and its retained digest, never candidate receipts. A caller can stop on a nonzero result before starting its next action. No auto-adoption, agent/hook execution, settings change or runtime safety certification.
+
 ## Preview a proposed update
 
 Use a separately retained ID for the current receipt and a prepared candidate review outside the project, for the same local checkout, skill, repository and path. Take the candidate's exact review ID from `install_skill.py preview`; providing it here does not authorize installation. No original install review or network access is required.
