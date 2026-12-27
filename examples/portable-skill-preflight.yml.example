@@ -1,0 +1,393 @@
+# Fictional-only copy starter. This .example file is not an active workflow.
+# Read docs/ADOPT-PORTABLE-GATE.md before copying into a separate lesson repo.
+# An ordinary PR-owned copy is ADVISORY, not independently protected.
+name: SkillSuri closed-scope preflight (fictional)
+
+"on":
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  closed-scope:
+    name: skillsuri-closed-scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Materialize reviewed checker (trusted)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kendot1/SkillSuri
+          ref: 1fe6dbc74aca2fb5c32a5bb2f3ff5914cb8cf7bd
+          path: trusted-skillsuri
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Select reviewed interpreter
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13.18'
+      - name: Materialize exact event candidate as data only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: candidate
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Check exact pinned scope and stop on HOLD
+        working-directory: trusted-skillsuri
+        shell: python -B -E -s {0}
+        run: |
+          # BEGIN TRUSTED PREFLIGHT PYTHON
+          """Fictional-only preflight. Run from the trusted checker, never candidate code."""
+          import argparse
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import selectors
+          import signal
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          
+          CHECKER_COMMIT = "1fe6dbc74aca2fb5c32a5bb2f3ff5914cb8cf7bd"
+          CHECKER_TREE = "685c7ff81899435e4da3361566f30022c5d82fc4"
+          EXPECTED_PYTHON = (3, 13, 18)
+          # Change ONLY this target for the fictional consumer repository.
+          EXPECTED_REPOSITORY = "example-owner/fictional-preflight"
+          LABEL = "fictional-preflight"
+          POLICY_ID = "edaf946de5ec0a9355d940b5c385d27eb2df81a530d15066e428375fd3122664"
+          POLICY_B64 = "ewogICJmb3JtYXQiOiAic2tpbGwtZ2F0ZS1wb2xpY3ktdjEiLAogICJsYWJlbCI6ICJmaWN0aW9uYWwtcHJlZmxpZ2h0IiwKICAic2NvcGUiOiAiLmFnZW50cy9za2lsbHMiLAogICJza2lsbHMiOiBbCiAgICB7CiAgICAgICJmaWxlcyI6IHsKICAgICAgICAiTElDRU5TRSI6IHsKICAgICAgICAgICJzaGEyNTYiOiAiNGJjNzE5YmNlYzRkZDg2ZGZiMDcwOTFlY2Q5ZGM3ZDhjYWZlZmZiMzQyMjM1MGNhOGI4OTQ5ZmIzZGFhMGY2ZCIsCiAgICAgICAgICAic2l6ZSI6IDEyNAogICAgICAgIH0sCiAgICAgICAgIlNLSUxMLm1kIjogewogICAgICAgICAgInNoYTI1NiI6ICI1NWE0ZDBhNmM0NDIzYTQ2NDg0NzBlYmI5NTE4ZjMxMjFiOTZjNDY4OTI0ZTI0ZjA1N2UwZTEyOTE2ZTBlZWQzIiwKICAgICAgICAgICJzaXplIjogMTI0CiAgICAgICAgfQogICAgICB9LAogICAgICAib3JpZ2luYXRpbmdfcmVjZWlwdF9pZCI6ICJjZTc2ODU0MjcwNTY4MjA2Y2FhMTkyYjMwY2VjMmQ2ODVkNjk3NTkzZDBkNGVlOWI1MzUzZDRjNGI1NzAyZmQwIiwKICAgICAgIm9yaWdpbmF0aW5nX3Jldmlld19pZCI6ICJkODRlY2I1YTc1M2Y5N2UxNDgxYzVjNmRkM2VjOWE0MjhmNGE4YWM4MWRiODIzMGM4MTRiNmJlZWE2M2QzNmVlIiwKICAgICAgInNraWxsIjogImFscGhhIiwKICAgICAgInNvdXJjZSI6IHsKICAgICAgICAiY29tbWl0IjogIjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLAogICAgICAgICJwYXRoIjogInNraWxscy9hbHBoYS9TS0lMTC5tZCIsCiAgICAgICAgInJlcG9zaXRvcnkiOiAiZmljdGlvbmFsLWRlbW8vZXhhbXBsZS1vbmx5IgogICAgICB9CiAgICB9CiAgXQp9Cg=="
+          GIT = "/usr/bin/git"
+          OID = re.compile(rb"[0-9a-f]{40}")
+          NEXT = "Keep the same isolated checkout and retained policy; recheck after changes."
+          NOTICE = ("Only the fixed project .agents/skills tree was checked. Matching approved bytes "
+                    "can still contain harmful instructions. No safety, publisher, license, runtime "
+                    "or merge approval is established. Nothing was installed or executed.")
+          NODES = {
+              b".agents": (b"040000", b"tree"),
+              b".agents/skills": (b"040000", b"tree"),
+              b".agents/skills/alpha": (b"040000", b"tree"),
+              b".agents/skills/alpha/SKILL.md": (b"100644", b"blob"),
+              b".agents/skills/alpha/LICENSE": (b"100644", b"blob"),
+          }
+          COUNT_KEYS = {"missing", "extra", "changed", "unsafe", "unverifiable"}
+          REPORT_KEYS = {"format", "status", "scope", "expected_count", "verified_count",
+                         "counts", "reason", "next_step", "notice"}
+          SENTINEL = "READY_FOR_AUTHORIZED_NEXT_STEP"
+          
+          
+          class Hold(Exception):
+              def __init__(self, reason, code=1):
+                  self.reason, self.code = reason, code
+          
+          
+          class Parser(argparse.ArgumentParser):
+              def error(self, _message):
+                  raise Hold("invalid-arguments", 2)
+          
+          
+          def need(ok, reason):
+              if not ok:
+                  raise Hold(reason)
+          
+          
+          def strict_object(pairs):
+              out = {}
+              for key, value in pairs:
+                  need(key not in out, "invalid-json")
+                  out[key] = value
+              return out
+          
+          
+          def reject_constant(_value):
+              raise Hold("invalid-json")
+          
+          
+          def strict_json(raw, limit):
+              need(isinstance(raw, bytes) and len(raw) <= limit, "invalid-json")
+              try:
+                  obj = json.loads(raw.decode("utf-8", errors="strict"),
+                                   object_pairs_hook=strict_object, parse_constant=reject_constant)
+              except (UnicodeError, ValueError, RecursionError):
+                  raise Hold("invalid-json") from None
+              need(type(obj) is dict, "invalid-json")
+              return obj
+          
+          
+          def validate_report(raw):
+              obj = strict_json(raw, 8192)
+              need(set(obj) == REPORT_KEYS, "invalid-report")
+              need(obj["format"] == "skill-gate-check-v1" and obj["status"] == "pass"
+                   and obj["scope"] == ".agents/skills" and obj["reason"] == "exact-match"
+                   and obj["next_step"] == NEXT and obj["notice"] == NOTICE, "invalid-report")
+              need(all(type(obj[k]) is int and obj[k] == 1
+                       for k in ("expected_count", "verified_count")), "invalid-report")
+              counts = obj["counts"]
+              need(type(counts) is dict and set(counts) == COUNT_KEYS
+                   and all(type(n) is int and n == 0 for n in counts.values()), "invalid-report")
+          
+          
+          def parse_tree(raw):
+              need(isinstance(raw, bytes) and len(raw) <= 16384 and raw.endswith(b"\0"),
+                   "invalid-tree")
+              seen = {}
+              for record in raw[:-1].split(b"\0"):
+                  parts = record.split(b"\t")
+                  need(len(parts) == 2, "invalid-tree")
+                  meta, path = parts
+                  fields = meta.split(b" ")
+                  need(len(fields) == 3 and path in NODES and path not in seen, "invalid-tree")
+                  mode, kind, oid = fields
+                  need((mode, kind) == NODES[path] and OID.fullmatch(oid) is not None,
+                       "invalid-tree")
+                  seen[path] = oid
+              need(set(seen) == set(NODES), "invalid-tree")
+              return seen
+          
+          
+          def exact_oid(raw):
+              if raw.endswith(b"\n"):
+                  raw = raw[:-1]
+              need(OID.fullmatch(raw) is not None, "invalid-identity")
+              return raw.decode("ascii")
+          
+          
+          def is_oid(text):
+              return type(text) is str and re.fullmatch(r"[0-9a-f]{40}", text) is not None
+          
+          
+          def ordinary_dir(value):
+              path = Path(value)
+              need(path.is_absolute() and path.resolve(strict=True) == path, "unsafe-path")
+              for parent in (*reversed(path.parents), path):
+                  info = parent.lstat()
+                  need(stat.S_ISDIR(info.st_mode), "unsafe-path")
+              return path
+          
+          
+          def ordinary_file(path):
+              info = path.lstat()
+              need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                   and path.resolve(strict=True) == path, "unsafe-path")
+              return path
+          
+          
+          def outside(parent, child):
+              return parent != child and parent not in child.parents and child not in parent.parents
+          
+          
+          def event_snapshot(env, raw):
+              """Validate platform-generated event facts, never titles/payload code."""
+              obj = strict_json(raw, 2 * 1024 * 1024)
+              sha, ref = env.get("GITHUB_SHA"), env.get("GITHUB_REF")
+              repo = env.get("GITHUB_REPOSITORY")
+              need(repo == EXPECTED_REPOSITORY and is_oid(sha)
+                   and type(ref) is str and type(obj.get("repository")) is dict
+                   and obj["repository"].get("full_name") == repo, "event-identity")
+              event = env.get("GITHUB_EVENT_NAME")
+              if event == "pull_request":
+                  num = obj.get("number")
+                  pr = obj.get("pull_request")
+                  need(obj.get("action") in ("opened", "synchronize", "reopened")
+                       and type(num) is int and num > 0 and ref == f"refs/pull/{num}/merge"
+                       and type(pr) is dict and type(pr.get("base")) is dict
+                       and type(pr["base"].get("repo")) is dict
+                       and pr["base"]["repo"].get("full_name") == repo, "event-identity")
+                  # GitHub's GITHUB_SHA here is the synthetic test merge, NOT PR head.
+              elif event == "merge_group":
+                  group = obj.get("merge_group")
+                  need(obj.get("action") == "checks_requested" and type(group) is dict
+                       and group.get("head_sha") == sha and group.get("head_ref") == ref
+                       and ref.startswith("refs/heads/gh-readonly-queue/"), "event-identity")
+              else:
+                  raise Hold("event-identity")
+              return sha
+          
+          
+          def stop_child(proc):
+              # Only this child owns the new process group. Never scan/kill other processes.
+              try:
+                  os.killpg(proc.pid, signal.SIGKILL)
+              except ProcessLookupError:
+                  pass
+              try:
+                  proc.wait(timeout=2)
+              except subprocess.TimeoutExpired:
+                  proc.kill()
+                  proc.wait(timeout=2)
+          
+          
+          def bounded(argv, cap, *, cwd, env, seconds=10):
+              """Bounded nonblocking stdout, monotonic timeout, owned process cleanup."""
+              end = time.monotonic() + seconds
+              proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      start_new_session=True)
+              try:
+                  os.set_blocking(proc.stdout.fileno(), False)
+                  data = bytearray()
+                  with selectors.DefaultSelector() as selector:
+                      selector.register(proc.stdout, selectors.EVENT_READ)
+                      while True:
+                          remaining = end - time.monotonic()
+                          need(remaining > 0, "command-timeout")
+                          need(bool(selector.select(remaining)), "command-timeout")
+                          try:
+                              chunk = os.read(proc.stdout.fileno(), min(4096, cap + 1 - len(data)))
+                          except BlockingIOError:
+                              continue
+                          if not chunk:
+                              break
+                          data.extend(chunk)
+                          need(len(data) <= cap, "command-overflow")
+                  remaining = end - time.monotonic()
+                  need(remaining > 0, "command-timeout")
+                  try:
+                      rc = proc.wait(timeout=remaining)
+                  except subprocess.TimeoutExpired:
+                      raise Hold("command-timeout") from None
+                  return rc, bytes(data)
+              except BaseException:
+                  stop_child(proc)
+                  raise
+              finally:
+                  proc.stdout.close()
+          
+          
+          def safe_env(home):
+              return {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C", "LC_ALL": "C",
+                      "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+                      "GIT_NO_REPLACE_OBJECTS": "1", "GIT_OPTIONAL_LOCKS": "0",
+                      "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+          
+          
+          def git(cwd, repo, env, args, cap=128):
+              rc, data = bounded([GIT, "-C", str(repo), *args], cap, cwd=cwd, env=env)
+              need(rc == 0, "git-failed")
+              return data
+          
+          
+          def head(tool, repo, env):
+              return exact_oid(git(tool, repo, env, ["rev-parse", "--verify", "HEAD"]))
+          
+          
+          def check_head(tool, repo, env, expected):
+              need(head(tool, repo, env) == expected, "revision-mismatch")
+          
+          
+          def committed_parity(tool, candidate, env, expected):
+              check_head(tool, candidate, env, expected)
+              raw = git(tool, candidate, env,
+                        ["ls-tree", "-r", "-t", "-z", "--full-tree", expected, "--",
+                         ".agents/skills"], 16384)
+              entries = parse_tree(raw)
+              check_head(tool, candidate, env, expected)
+              for path, (mode, _) in NODES.items():
+                  if mode == b"100644":
+                      approved = ordinary_file(candidate / path.decode("ascii"))
+                      oid = git(tool, candidate, env,
+                                ["hash-object", "--no-filters", "--", str(approved)])
+                      need(exact_oid(oid).encode("ascii") == entries[path], "blob-mismatch")
+              check_head(tool, candidate, env, expected)
+          
+          
+          def run_preflight(tool, candidate, expected, temp_parent):
+              # Caller establishes freshly created, controlled checkouts before Git.
+              # These checks attest identity/scope, not a broad candidate code review.
+              need(sys.version_info[:3] == EXPECTED_PYTHON, "runtime-mismatch")
+              tool, candidate, temp_parent = map(ordinary_dir, (tool, candidate, temp_parent))
+              need(outside(tool, candidate) and outside(candidate, temp_parent)
+                   and outside(tool, temp_parent) and Path.cwd() == tool
+                   and is_oid(expected), "unsafe-context")
+              for repo in (tool, candidate):
+                  ordinary_dir(repo / ".git")  # no pre-existing/untrusted gitdir indirection
+              runtime = Path(sys.executable).resolve(strict=True)
+              need(runtime.is_absolute(), "runtime-mismatch")
+              ordinary_file(tool / "skill_gate.py")
+              with tempfile.TemporaryDirectory(prefix="fictional-skill-preflight-",
+                                               dir=temp_parent) as name:
+                  private = ordinary_dir(name)
+                  home = private / "home"
+                  home.mkdir(mode=0o700)
+                  env = safe_env(home)
+                  check_head(tool, tool, env, CHECKER_COMMIT)
+                  actual_tree = exact_oid(git(tool, tool, env, ["rev-parse", "--verify", "HEAD^{tree}"]))
+                  need(actual_tree == CHECKER_TREE, "checker-tree-mismatch")
+                  check_head(tool, candidate, env, expected)
+                  raw = base64.b64decode(POLICY_B64, validate=True)
+                  need(len(raw) <= 16384 and hashlib.sha256(raw).hexdigest() == POLICY_ID,
+                       "policy-pin-mismatch")
+                  policy = private / "retained-policy.json"
+                  with os.fdopen(os.open(policy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                      out.write(raw)
+                  rc, report = bounded([str(runtime), "-B", "-E", "-s", str(tool / "skill_gate.py"),
+                                        "check", "--project", str(candidate), "--label", LABEL,
+                                        "--policy", str(policy), "--policy-id", POLICY_ID, "--json"],
+                                       8192, cwd=tool, env=env)
+                  if rc != 0:
+                      raise Hold("gate-hold", rc if rc in (1, 2) else 1)
+                  validate_report(report)
+                  committed_parity(tool, candidate, env, expected)
+              # Nothing executes or imports candidate code. This is a lesson, not dispatch.
+              print(SENTINEL)
+          
+          
+          def ci_args(env):
+              root = ordinary_dir(env["GITHUB_WORKSPACE"])
+              tool, candidate = root / "trusted-skillsuri", root / "candidate"
+              ep = ordinary_file(Path(env["GITHUB_EVENT_PATH"]))
+              need(outside(candidate, ep) and outside(tool, ep), "unsafe-context")
+              with ep.open("rb") as reader:
+                  raw = reader.read(2 * 1024 * 1024 + 1)
+              expected = event_snapshot(env, raw)
+              return tool, candidate, expected, Path(env["RUNNER_TEMP"])
+          
+          
+          def local_args(argv):
+              p = Parser(allow_abbrev=False)
+              p.add_argument("--local", action="store_true", required=True)
+              p.add_argument("--trusted-checker", required=True)
+              p.add_argument("--candidate", required=True)
+              p.add_argument("--reviewed-candidate-sha", required=True)
+              p.add_argument("--temp-parent", required=True)
+              p.add_argument("--attest-new-controlled-checkouts", action="store_true", required=True)
+              a = p.parse_args(argv)
+              # An operator attestation is required, not an automated verification of
+              # arbitrary existing candidate .git/config. Unknown or dirty means stop.
+              need(a.local and a.attest_new_controlled_checkouts, "checkout-unattested")
+              return (Path(a.trusted_checker), Path(a.candidate), a.reviewed_candidate_sha,
+                      Path(a.temp_parent))
+          
+          
+          def main(argv=None, env=None):
+              argv = sys.argv[1:] if argv is None else argv
+              env = os.environ if env is None else env
+              try:
+                  args = local_args(argv) if argv else ci_args(env)
+                  run_preflight(*args)
+                  return 0
+              except Hold as error:
+                  print("HOLD:", error.reason, file=sys.stderr)
+                  return error.code
+              except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+                  print("HOLD: unavailable-or-invalid-evidence", file=sys.stderr)
+                  return 1
+          
+          
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          # END TRUSTED PREFLIGHT PYTHON
