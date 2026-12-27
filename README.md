@@ -21,6 +21,8 @@ git clone https://github.com/Kendot1/SkillSuri.git
 cd SkillSuri
 ```
 
+**Portable gate availability:** The v0.3.0 release archive does not contain `skill_gate.py` or the preflight starter. The current source checkout includes both; use a reviewed source checkout (or a later verified release archive containing them).
+
 **Try a successful offline example.** No GitHub requests or actual skills are involved:
 
 | Your terminal | Command |
@@ -119,6 +121,8 @@ Installation re-fetches the pinned files, refuses an existing skill folder, and 
 ## Stop unreviewed skill changes before the next step
 
 The [portable closed skill gate](docs/PORTABLE-SKILL-GATE.md) checks the entire fixed project `.agents/skills` root against a separately retained, portable policy. A normal extra folder or one changed instruction holds even in a relocated checkout. It does not start an agent, change a CI rule, or certify safety. Try the fictional offline example: `python3 -B examples/offline_skill_gate_demo.py` (Windows: `py -3 -B examples/offline_skill_gate_demo.py`).
+
+For an opt-in fictional local or advisory CI preflight, follow the [portable gate adoption quickstart](docs/ADOPT-PORTABLE-GATE.md). The example is inert and does not configure protected checks or launch an agent.
 
 ## Other ways to use it
 
