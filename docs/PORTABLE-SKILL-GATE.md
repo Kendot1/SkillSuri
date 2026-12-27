@@ -10,6 +10,8 @@ python3 -B examples/offline_skill_gate_demo.py
 
 The temporary fictional example creates a retained policy, checks a relocated checkout, refuses an extra folder and altered bytes, rejects a replacement policy using the original retained digest, and finishes on the original exact bytes. The demo does not install a real skill or run an agent. On Windows use `py -3 -B`. A supported local file system with hard-link publication support is required for export.
 
+The v0.3.0 release archive predates this gate. The current source checkout includes `skill_gate.py` and its dependencies; use reviewed source (or a later verified release archive containing those files). For a copyable fictional local or advisory CI preflight, see the [adoption quickstart](ADOPT-PORTABLE-GATE.md); it does not configure or prove protected CI.
+
 ## Prepare a private policy from a trusted checkout
 
 Review and record each eligible installed skill using the existing [lifecycle commands](../SKILL-LIFECYCLE.md). Keep the original receipt IDs separately. Stop edits in the trusted checkout. The gate supports one to eight approved two-file slots in the fixed, literal project `.agents/skills` root, and **no extra entries**. It does not support an empty policy, scripts, nested skill trees, arbitrary roots or the other agent locations.
