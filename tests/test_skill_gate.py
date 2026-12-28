@@ -458,5 +458,261 @@ class GateTests(unittest.TestCase):
         self.assertEqual(before,self.snapshot())
 
 
+    def make_empty_policy(self):
+        with patch.object(receipts, "_selected_receipt",
+                          side_effect=AssertionError("zero policy has no receipt reads")):
+            data = gate.preview(self.original, "my-project", empty=True)
+            gate.export(self.original, "my-project", None, self.policy,
+                        data["policy_id"], empty=True)
+        self.digest = data["policy_id"]
+        self.target = self.candidate / ".agents" / "skills"
+        return data
+
+    def test_empty_policy_is_affirmative_distinct_and_canonical(self):
+        before = self.snapshot()
+        with patch.object(gate, "_read_bounded",
+                          side_effect=AssertionError("no file content in zero preview")), \
+             patch.object(receipts, "_selected_receipt",
+                          side_effect=AssertionError("no receipt for empty")):
+            p = gate.preview(self.original, "my-project", empty=True)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual({"format": gate.EMPTY_FORMAT, "label": "my-project",
+                          "scope": gate.SCOPE, "skills": []}, p["policy"])
+        self.assertNotEqual(gate.EMPTY_FORMAT, gate.FORMAT)
+        self.assertEqual(sha(install_skill.canonical(p["policy"])), p["policy_id"])
+        p2 = self.make_empty_policy()
+        self.assertEqual(p, p2)
+        self.assertEqual(install_skill.canonical(p["policy"]), self.policy.read_bytes())
+        self.assertEqual("pass", self.report()["status"])
+        for includes, empty in [(None, False), ([], False), ([], True),
+                                ([("alpha", "a" * 64)], True), (None, 1)]:
+            with patch.object(gate, "_root_path",
+                              side_effect=AssertionError("invalid selection touches no path")):
+                with self.assertRaises(gate.GateUsageError):
+                    gate.preview(self.original, "my-project", includes, empty=empty)
+                with self.assertRaises(gate.GateUsageError):
+                    gate.export(self.original, "my-project", includes, self.policy,
+                                "a" * 64, empty=empty)
+
+    def test_empty_scope_three_safe_forms_policy_read_only(self):
+        self.make_empty_policy()
+        unrelated = None
+        for shape in ("no-agents", "agents-no-skills", "empty-skills"):
+            if shape == "agents-no-skills":
+                self.target.parent.mkdir()
+                unrelated = self.target.parent / "unrelated-private-fixture"
+                unrelated.write_bytes(b"never opened by zero check")
+            elif shape == "empty-skills":
+                self.target.mkdir()
+            with self.subTest(shape=shape):
+                before = self.snapshot()
+                with patch.object(gate, "_read_bounded", wraps=gate._read_bounded) as rd, \
+                     patch.object(gate, "_publish", side_effect=AssertionError("check is read-only")):
+                    result = self.report()
+                self.assertEqual("pass", result["status"], result)
+                self.assertEqual((0, 0), (result["expected_count"], result["verified_count"]))
+                self.assertEqual({k: 0 for k in gate.COUNTS}, result["counts"])
+                self.assertEqual(1, rd.call_count)
+                self.assertEqual(self.policy, rd.call_args.args[0])
+                self.assertEqual(before, self.snapshot())
+                if unrelated:
+                    self.assertNotIn(unrelated.name, json.dumps(result))
+
+    def test_empty_policy_blocks_extra_without_stat_or_read_of_unapproved_child(self):
+        self.make_empty_policy()
+        self.target.mkdir(parents=True)
+        original_lstat = verifier._lstat
+        for name, folder in [("unapproved-private-name", True), ("private.dat", False),
+                             (".unexpected-hidden", False)]:
+            extra = self.target / name
+            if folder:
+                extra.mkdir()
+                (extra / "SKILL.md").write_bytes(b"fictional private content")
+            else:
+                extra.write_bytes(b"fictional private content")
+            def metadata_only(path):
+                if self.target in Path(path).parents:
+                    raise AssertionError("never inspect unexpected child metadata")
+                return original_lstat(path)
+            with patch.object(gate, "_read_bounded", wraps=gate._read_bounded) as rd, \
+                 patch.object(verifier, "_lstat", side_effect=metadata_only):
+                result = self.held("inventory-mismatch")
+            self.assertEqual(1, rd.call_count)
+            self.assertEqual(1, result["counts"]["extra"])
+            self.assertNotIn(name, json.dumps(result))
+            self.assertNotIn("fictional private content", json.dumps(result))
+            if folder:
+                shutil.rmtree(extra)
+            else:
+                extra.unlink()
+        # A dangling forbidden link is just an extra name: do not stat or follow.
+        extra = self.target / "dangling"
+        try:
+            extra.symlink_to(self.root / "does-not-exist")
+        except OSError:
+            pass
+        else:
+            with patch.object(verifier, "_lstat", side_effect=metadata_only):
+                self.held("inventory-mismatch")
+            extra.unlink()
+        self.assertEqual("pass", self.report()["status"])
+
+    def test_empty_policy_refuses_scope_alias_conflicting_lookup_or_unsafe_component(self):
+        self.make_empty_policy()
+        alt = self.candidate / ".Agents"
+        alt.mkdir()
+        self.held("scope-spelling")
+        alt.rmdir()
+        self.target.parent.write_bytes(b"not a directory")
+        self.held("unsafe-path")
+        self.target.parent.unlink()
+        self.target.parent.mkdir()
+        alt = self.target.parent / "Skills"
+        alt.mkdir()
+        self.held("scope-spelling")
+        alt.rmdir()
+        self.target.write_bytes(b"not a directory")
+        self.held("unsafe-path")
+        self.target.unlink()
+        ordinary = self.root / "ordinary-outside"
+        ordinary.mkdir()
+        try:
+            self.target.symlink_to(ordinary, target_is_directory=True)
+        except OSError:
+            pass
+        else:
+            self.held("unsafe-path")
+            self.target.unlink()
+        self.target.mkdir()
+        names = verifier._entry_names
+        for hidden_parent, literal in [(self.candidate, ".agents"),
+                                       (self.target.parent, "skills")]:
+            def hidden(path, *args, **kwargs):
+                found = names(path, *args, **kwargs)
+                return [n for n in found if n != literal] if path == hidden_parent else found
+            with patch.object(verifier, "_entry_names", side_effect=hidden):
+                self.held("scope-spelling")
+        # Simulate alias ambiguity even on case-insensitive filesystems.
+        def two_aliases(path, *args, **kwargs):
+            found = names(path, *args, **kwargs)
+            return sorted(found + ["Skills"]) if path == self.target.parent else found
+        with patch.object(verifier, "_entry_names", side_effect=two_aliases):
+            self.held("scope-spelling")
+
+    def test_empty_policy_does_not_treat_missing_or_unreadable_inventory_as_empty(self):
+        self.make_empty_policy()
+        self.target.mkdir(parents=True)
+        names = verifier._entry_names
+        for rejected in (self.candidate, self.target.parent, self.target):
+            def unreadable(path, *args, **kwargs):
+                if path == rejected:
+                    raise verifier.VerificationError("private inaccessible or cap")
+                return names(path, *args, **kwargs)
+            with patch.object(verifier, "_entry_names", side_effect=unreadable):
+                result = self.held("inventory-unavailable")
+            self.assertIsNone(result["verified_count"])
+            self.assertNotIn("private inaccessible", json.dumps(result))
+        self.assertEqual("pass", self.report()["status"])
+
+    def test_empty_policy_detects_change_between_two_snapshots(self):
+        self.make_empty_policy()
+        original = gate._empty_snapshot
+        calls = []
+        def appear(root):
+            result = original(root)
+            calls.append(1)
+            if len(calls) == 1:
+                self.target.parent.mkdir()
+            return result
+        with patch.object(gate, "_empty_snapshot", side_effect=appear):
+            self.held("snapshot-changed")
+        self.assertEqual(2, len(calls))
+        self.target.mkdir()
+        calls.clear()
+        extra = self.target / "late-private-entry"
+        def late_child(root):
+            result = original(root)
+            calls.append(1)
+            if len(calls) == 1:
+                extra.mkdir()
+            return result
+        with patch.object(gate, "_empty_snapshot", side_effect=late_child):
+            self.held("snapshot-changed")
+        self.assertEqual(1, len(calls))
+        extra.rmdir()
+        self.assertEqual("pass", self.report()["status"])
+
+    def test_empty_policy_invalid_formats_pin_and_location(self):
+        self.make_empty_policy()
+        original = self.policy.read_bytes()
+        for modify in [
+            lambda p: dict(p, format=gate.FORMAT),  # legacy format must remain nonempty
+            lambda p: dict(p, skills=[{"skill": "alpha"}]),
+            lambda p: dict(p, skills=None),
+            lambda p: dict(p, scope=".claude/skills"),
+            lambda p: dict(p, unexpected=True),
+        ]:
+            result = self.rewrite_policy(modify)
+            self.assertEqual("policy-invalid", result["reason"])
+            self.policy.write_bytes(original)
+        # A correct-format, renamed policy still needs the independent original pin.
+        self.policy.write_bytes(install_skill.canonical(dict(json.loads(original), label="another")))
+        self.held("policy-id-mismatch")
+        self.assertEqual("policy-label-mismatch",
+                         self.report(digest=sha(self.policy.read_bytes()))["reason"])
+        self.policy.write_bytes(original)
+        planted = self.candidate / "policy.json"
+        planted.write_bytes(original)
+        self.assertEqual("policy-location", self.report(path=planted)["reason"])
+        raw = b'{"format":"skill-gate-empty-policy-v1","label":"my-project","scope":".agents/skills","skills":[],"skills":[]}'
+        self.policy.write_bytes(raw)
+        self.assertEqual("policy-invalid", self.report(digest=sha(raw))["reason"])
+
+    def test_empty_export_refuses_changed_baseline_wrong_id_or_existing_file(self):
+        p = gate.preview(self.original, "my-project", empty=True)
+        with self.assertRaisesRegex(gate.GateHold, "export-id-mismatch"):
+            gate.export(self.original, "my-project", None, self.policy, "a"*64, empty=True)
+        extra = self.scope / "unexpected"
+        extra.mkdir()
+        with patch.object(gate, "_read_bounded",
+                          side_effect=AssertionError("unexpected skill not read")):
+            with self.assertRaisesRegex(gate.GateHold, "inventory-mismatch"):
+                gate.export(self.original, "my-project", None, self.policy, p["policy_id"], empty=True)
+        self.assertFalse(self.policy.exists())
+        extra.rmdir()
+        with self.assertRaisesRegex(gate.GateHold, "output-unavailable"):
+            gate.export(self.original, "my-project", None, self.original / "inside.json",
+                        p["policy_id"], empty=True)
+        self.policy.write_bytes(b"DO NOT REPLACE")
+        with self.assertRaisesRegex(gate.GateHold, "output-unavailable"):
+            gate.export(self.original, "my-project", None, self.policy, p["policy_id"], empty=True)
+        self.assertEqual(b"DO NOT REPLACE", self.policy.read_bytes())
+
+    def test_empty_cli_explicit_choice_then_exact_pass_and_hold(self):
+        common = ["--project", str(self.original), "--label", "my-project"]
+        for invalid in ([], ["--empty", "--include", "alpha", "a" * 64]):
+            with patch.object(gate, "_root_path", side_effect=AssertionError("invalid CLI no reads")):
+                code, raw, err = self.cli("preview", *common, *invalid)
+            self.assertEqual((2, ""), (code, raw))
+            self.assertNotIn(str(self.original), err)
+        code, raw, err = self.cli("preview", *common, "--empty")
+        self.assertEqual((0, ""), (code, err))
+        pin = json.loads(raw)["policy_id"]
+        code, raw, err = self.cli("export", *common, "--empty",
+                                  "--policy-id", pin, "--output", str(self.policy))
+        self.assertEqual((0, ""), (code, err))
+        check = ["check", "--project", str(self.candidate), "--label", "my-project",
+                 "--policy", str(self.policy), "--policy-id", pin, "--json"]
+        code, raw, err = self.cli(*check)
+        self.assertEqual((0, ""), (code, err))
+        self.assertEqual((0, 0), (json.loads(raw)["expected_count"], json.loads(raw)["verified_count"]))
+        (self.candidate / ".agents" / "skills" / "unapproved").mkdir(parents=True)
+        code, raw, err = self.cli(*check)
+        self.assertEqual((1, ""), (code, err))
+        self.assertEqual("inventory-mismatch", json.loads(raw)["reason"])
+        self.assertIsNone(json.loads(raw)["verified_count"])
+        self.assertNotIn("unapproved", raw)
+
+
 if __name__ == "__main__":
     unittest.main()
