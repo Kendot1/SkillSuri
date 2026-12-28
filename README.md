@@ -122,6 +122,8 @@ Installation re-fetches the pinned files, refuses an existing skill folder, and 
 
 The [portable closed skill gate](docs/PORTABLE-SKILL-GATE.md) checks the entire fixed project `.agents/skills` root against a separately retained, portable policy. A normal extra folder or one changed instruction holds even in a relocated checkout. It does not start an agent, change a CI rule, or certify safety. Try the fictional offline example: `python3 -B examples/offline_skill_gate_demo.py` (Windows: `py -3 -B examples/offline_skill_gate_demo.py`).
 
+For a project with no approved skills, [explicitly pin a zero-skill policy](docs/PORTABLE-SKILL-GATE.md#start-with-no-approved-skills-explicit-default-deny) before the first adoption. Any unexpected entry in the fixed scope holds; nothing is installed or removed.
+
 For an opt-in fictional local or advisory CI preflight, follow the [portable gate adoption quickstart](docs/ADOPT-PORTABLE-GATE.md). The example is inert and does not configure protected checks or launch an agent.
 
 ## Other ways to use it

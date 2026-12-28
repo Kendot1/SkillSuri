@@ -14,7 +14,7 @@ The v0.3.0 release archive predates this gate. The current source checkout inclu
 
 ## Prepare a private policy from a trusted checkout
 
-Review and record each eligible installed skill using the existing [lifecycle commands](../SKILL-LIFECYCLE.md). Keep the original receipt IDs separately. Stop edits in the trusted checkout. The gate supports one to eight approved two-file slots in the fixed, literal project `.agents/skills` root, and **no extra entries**. It does not support an empty policy, scripts, nested skill trees, arbitrary roots or the other agent locations.
+Review and record each eligible installed skill using the existing [lifecycle commands](../SKILL-LIFECYCLE.md). Keep the original receipt IDs separately. Stop edits in the trusted checkout. The gate supports one to eight approved two-file slots in the fixed, literal project `.agents/skills` root, and **no extra entries**. A separately formatted explicit zero-skill policy is available below. Scripts, nested skill trees, arbitrary roots and the other agent locations are not supported.
 
 ```text
 python3 -B /trusted/SkillSuri/skill_gate.py preview --project /trusted/original --label my-project --include skill-a RECEIPT_A --include skill-b RECEIPT_B
@@ -22,6 +22,19 @@ python3 -B /trusted/SkillSuri/skill_gate.py export --project /trusted/original -
 ```
 
 These are illustrative names, paths and ID placeholders. Choose a private existing policy directory outside the original checkout. Preview checks the original bound receipts and exact full root, emitting portable policy metadata and the digest to review (not a new review or installation approval). The explicit export rechecks matching bytes and the separately approved policy ID, writes only a new canonical file, refuses overwrite, and uses hard-link publication (not an atomic multi-file transaction). Store the SHA-256 policy ID, label and approved policy file separately from any candidate checkout. Do not adopt an ID calculated from a suspect file; a digest is not a signature. The preview includes selected public source references and IDs; keep its metadata private. The policy contains no original absolute project path or raw Markdown/license.
+
+## Start with no approved skills (explicit default deny)
+
+A new project may have no reviewed project skills yet. Choose `--empty` instead of **every** `--include` argument, and review the preview's exact policy ID before exporting. This is an explicit approval of zero entries, not a missing selection, default or temporary exception. No installed skill or receipt is required.
+
+```text
+python3 -B /trusted/SkillSuri/skill_gate.py preview --project /trusted/original --label my-project --empty
+python3 -B /trusted/SkillSuri/skill_gate.py export --project /trusted/original --label my-project --empty --policy-id EXACT_PREVIEW_SHA256 --output /trusted/policies/my-project.json
+```
+
+The original checkout and later candidate must have an absent literal `.agents` directory, a real `.agents` directory with absent literal `skills`, or a real, completely empty literal `.agents/skills` directory. Bounded name and directory checks distinguish observed absence from unreadable/unsafe or inconsistent evidence; case aliases, links/reparse points at either component, non-directory components, any extra child (even a file or other empty directory), and a detected change during the two inventory snapshots hold. A zero-skill check never opens an unexpected child or reads candidate skill contents. Other `.agents` entries remain out of this fixed-root contract. Policy creation and checking do not create directories, remove skills or modify the candidate.
+
+The canonical `skill-gate-empty-policy-v1` format has the same four fields as the original policy but exactly zero skills. The original `skill-gate-policy-v1` still requires one to eight approved slots. Use a reviewed checker that explicitly supports the empty format. The existing fictional two-file [adoption starter](ADOPT-PORTABLE-GATE.md) still checks its own fixed nonempty lesson; it is not a zero-policy CI integration. A zero-policy check passes with `expected_count: 0`, `verified_count: 0`, and all five exception counts zero only when the independently retained policy ID and label match and the exact bounded inventory permits zero entries. To introduce a skill, use the regular separately reviewed install/receipt and nonempty policy process outside the candidate; never rewrite the empty policy or reuse its ID for the new bytes.
 
 ## Before an agent or CI proceeds
 
@@ -31,7 +44,7 @@ Run the trusted checker, outside the isolated, idle checkout:
 python3 -B /trusted/SkillSuri/skill_gate.py check --project /disposable/candidate --label my-project --policy /trusted/policies/my-project.json --policy-id RETAINED_POLICY_SHA256 --json
 ```
 
-- **0 / pass:** exact full declared root matched the separately pinned policy, complete checks. The checkout can be in a different location, and no local candidate receipt or lockfile is needed.
+- **0 / pass:** exact full declared root (or explicitly approved zero-skill absence/emptiness) matched the separately pinned policy, complete checks. The checkout can be in a different location, and no local candidate receipt or lockfile is needed.
 - **1 / hold:** missing, extra, changed, unsafe, unknown or inconsistent evidence. Do not dispatch the next step. Recover original evidence and review the change explicitly. Never re-record drifting files just to pass.
 - **2:** invalid arguments, also stop.
 

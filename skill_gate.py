@@ -20,6 +20,7 @@ from discover import BLOB_LIMIT
 from install_skill import InstallError, LICENSES, canonical, source
 
 FORMAT = "skill-gate-policy-v1"
+EMPTY_FORMAT = "skill-gate-empty-policy-v1"
 REPORT = "skill-gate-check-v1"
 SCOPE = ".agents/skills"
 MAX_POLICY = 16 * 1024
@@ -99,7 +100,15 @@ def _args(project, label, *, policy=None, retained=None):
             raise GateUsageError()
 
 
-def _selection(includes):
+def _selection(includes, *, empty=False):
+    # An empty inventory is an affirmative policy decision, never the result
+    # of a missing/empty include list or silently discarded selection.
+    if type(empty) is not bool:
+        raise GateUsageError()
+    if empty:
+        if includes is not None:
+            raise GateUsageError()
+        return []
     if not isinstance(includes, (tuple, list)) or not 1 <= len(includes) <= MAX_SKILLS:
         raise GateUsageError()
     chosen = {}
@@ -123,9 +132,16 @@ def _unique_json(pairs):
 
 def _validate(plan):
     if (not isinstance(plan, dict) or set(plan) != {"format", "label", "scope", "skills"}
-            or plan["format"] != FORMAT or plan["scope"] != SCOPE or not _label(plan["label"])):
+            or plan["format"] not in (FORMAT, EMPTY_FORMAT) or plan["scope"] != SCOPE
+            or not _label(plan["label"])):
         raise GateHold("policy-invalid")
     rows = plan["skills"]
+    # Keep v1's original one-to-eight contract. A separately formatted empty
+    # policy has exactly zero rows and cannot waive a nonempty inventory.
+    if plan["format"] == EMPTY_FORMAT:
+        if type(rows) is not list or rows:
+            raise GateHold("policy-invalid")
+        return plan
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_SKILLS:
         raise GateHold("policy-invalid")
     names = []
@@ -256,6 +272,25 @@ def _literal(parent, child):
     return aliases
 
 
+def _literal_or_absent(parent, child):
+    """An optional literal component: bounded names plus explicit absent metadata."""
+    names = verifier._entry_names(parent)
+    aliases = tuple(n for n in names if n.casefold() == child.casefold())
+    if aliases == (child,):
+        return aliases
+    if aliases:
+        raise GateHold("scope-spelling", counts={"unsafe": 1})
+    # Absence must agree with the lookup for the literal name. Avoid accepting
+    # a directory alias hidden by name enumeration, platform spelling rules,
+    # ambiguous metadata or a name that appeared during inspection. lstat
+    # observes metadata only and will not follow a link/reparse point.
+    try:
+        verifier._lstat(parent / child)
+    except FileNotFoundError:
+        return ()
+    raise GateHold("scope-spelling", counts={"unsafe": 1})
+
+
 def _exact_names(path, expected):
     # No stats/reads on extra children. An extra ordinary directory is enough to HOLD.
     names = tuple(verifier._entry_names(path))
@@ -325,6 +360,48 @@ def _match(root, rows):
     return len(rows)
 
 
+def _empty_snapshot(root):
+    """Metadata-only snapshot of the optional literal root and empty inventory.
+
+    Missing .agents or skills is an explicit observation, not an unreadable
+    directory treated as empty. An existing component must be an ordinary
+    directory. Unexpected children are only enumerated, never opened or statted.
+    """
+    state = {}
+    try:
+        for parent in (*reversed(root.parents), root):
+            state[("dir", parent)] = _dir_identity(parent)
+        agents = root / ".agents"
+        state[("literal", root)] = _literal_or_absent(root, ".agents")
+        if not state[("literal", root)]:
+            return state
+        state[("dir", agents)] = _dir_identity(agents)
+        state[("literal", agents)] = _literal_or_absent(agents, "skills")
+        if not state[("literal", agents)]:
+            return state
+        scope = agents / "skills"
+        state[("dir", scope)] = _dir_identity(scope)
+        state[("entries", scope)] = _exact_names(scope, ())
+        return state
+    except GateHold:
+        raise
+    except verifier.UnsafePath:
+        raise GateHold("unsafe-path", counts={"unsafe": 1}) from None
+    except (verifier.VerificationError, OSError, ValueError, TypeError):
+        raise GateHold("inventory-unavailable", counts={"unverifiable": 1}) from None
+
+
+def _match_empty(root):
+    first = _empty_snapshot(root)
+    try:
+        after = _empty_snapshot(root)
+    except GateHold:
+        raise GateHold("snapshot-changed") from None
+    if first != after:
+        raise GateHold("snapshot-changed")
+    return 0
+
+
 def _policy_bytes(plan):
     _validate(plan)
     raw = canonical(plan)
@@ -333,7 +410,7 @@ def _policy_bytes(plan):
     return raw
 
 
-def _baseline(project, label, selected):
+def _baseline(project, label, selected, *, empty=False):
     root = _root_path(project)
     rows = []
     try:
@@ -344,16 +421,20 @@ def _baseline(project, label, selected):
                          "originating_review_id": receipt["approval_id"]})
     except (receipts.ReceiptError, verifier.VerificationError, OSError, ValueError, TypeError):
         raise GateHold("receipt-unverified") from None
-    plan = {"format": FORMAT, "label": label, "scope": SCOPE, "skills": rows}
+    plan = {"format": EMPTY_FORMAT if empty else FORMAT, "label": label,
+            "scope": SCOPE, "skills": rows}
     raw = _policy_bytes(plan)
-    _match(root, rows)
+    if empty:
+        _match_empty(root)
+    else:
+        _match(root, rows)
     return root, raw, plan
 
 
-def preview(project, label, includes):
+def preview(project, label, includes=None, *, empty=False):
     _args(project, label)
-    selected = _selection(includes)
-    _, raw, plan = _baseline(project, label, selected)
+    selected = _selection(includes, empty=empty)
+    _, raw, plan = _baseline(project, label, selected, empty=empty)
     return {"status": "match", "policy_id": _sha(raw), "policy": plan}
 
 
@@ -390,12 +471,12 @@ def _publish(target, raw):
         raise GateHold("output-unavailable") from None
 
 
-def export(project, label, includes, output, approved):
+def export(project, label, includes, output, approved, *, empty=False):
     _args(project, label, policy=_path_arg(output), retained=approved)
-    selected = _selection(includes)
+    selected = _selection(includes, empty=empty)
     root = _root_path(project)
     target = _outside(root, output, "output-unavailable")
-    _, raw, _ = _baseline(project, label, selected)
+    _, raw, _ = _baseline(project, label, selected, empty=empty)
     if _sha(raw) != approved:
         raise GateHold("export-id-mismatch")
     # Recheck physical separation after the baseline match, before publication.
@@ -439,7 +520,8 @@ def check(project, label, policy, retained):
         root = _root_path(project)
         plan = _load_policy(root, label, policy, retained)
         expected = len(plan["skills"])
-        verified = _match(root, plan["skills"])
+        verified = (_match_empty(root) if plan["format"] == EMPTY_FORMAT
+                    else _match(root, plan["skills"]))
     except GateHold as error:
         return _result(error.reason, expected, None, error.counts)
     return _result("exact-match", expected, verified, {k: 0 for k in COUNTS})
@@ -460,7 +542,11 @@ def main(argv=None):
         cmd.add_argument("--project", required=True)
         cmd.add_argument("--label", required=True)
     for cmd in (peek, save):
-        cmd.add_argument("--include", nargs=2, action="append", required=True, metavar=("SKILL", "RECEIPT_ID"))
+        selection = cmd.add_mutually_exclusive_group(required=True)
+        selection.add_argument("--include", nargs=2, action="append", metavar=("SKILL", "RECEIPT_ID"),
+                               help="select an approved installed slot (one to eight)")
+        selection.add_argument("--empty", action="store_true",
+                               help="explicitly approve zero skills in the fixed project scope")
     save.add_argument("--output", required=True)
     save.add_argument("--policy-id", required=True)
     verify.add_argument("--policy", required=True)
@@ -474,10 +560,11 @@ def main(argv=None):
                   if args.json else _text(report))
             return 0 if report["status"] == "pass" else 1
         if args.command == "preview":
-            report = preview(args.project, args.label, args.include)
+            report = preview(args.project, args.label, args.include, empty=args.empty)
             print(json.dumps(report, sort_keys=True, ensure_ascii=True, indent=2))
         else:
-            report = export(args.project, args.label, args.include, args.output, args.policy_id)
+            report = export(args.project, args.label, args.include, args.output, args.policy_id,
+                            empty=args.empty)
             print("Exported reviewed policy ID: " + report["policy_id"])
         return 0
     except GateUsageError:
