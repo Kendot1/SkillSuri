@@ -306,13 +306,17 @@ def apply(plan_file, expected_review_id, project, fetch=None):
     try:
         # Publish the complete marker last, atomically and without overwriting.
         license_path = target / plan["license_file"]
+        license_bytes = expected[plan["license_file"]]
         with license_path.open("xb") as out:
             written.append(license_path)
-            out.write(expected[plan["license_file"]])
+            if out.write(license_bytes) != len(license_bytes):
+                raise OSError("incomplete reviewed license write")
+        marker_bytes = expected["SKILL.md"]
         with tempfile.NamedTemporaryFile(dir=target, prefix=".reviewed-", delete=False) as out:
             tmp = Path(out.name)
             written.append(tmp)
-            out.write(expected["SKILL.md"])
+            if out.write(marker_bytes) != len(marker_bytes):
+                raise OSError("incomplete reviewed marker write")
         marker = target / "SKILL.md"
         os.link(tmp, marker)
         written.append(marker)
