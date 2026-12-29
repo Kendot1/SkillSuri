@@ -36,7 +36,7 @@ class DestinationAliases(unittest.TestCase):
         return alias,sentinel
 
     def snapshot(self):
-        return sorted(str(p.relative_to(self.project)) for p in self.project.rglob("*"))
+        return sorted(p.relative_to(self.project).as_posix() for p in self.project.rglob("*"))
 
     def refused_before_fetch(self):
         before=self.snapshot()
@@ -210,7 +210,7 @@ class DestinationAliases(unittest.TestCase):
         with self.assertRaisesRegex(installer.InstallError,"inventory is at capacity"):
             self.apply()
         self.fetch.assert_called_once_with(REPO,PIN,PATH)
-        self.assertEqual(sorted(before+[str(sibling.relative_to(self.project))]),self.snapshot())
+        self.assertEqual(sorted(before+[sibling.relative_to(self.project).as_posix()]),self.snapshot())
         self.assertEqual(b"fictional added sibling",sibling.read_bytes())
         self.assertEqual(512,len(list(parent.iterdir())))
 
