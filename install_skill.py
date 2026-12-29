@@ -19,6 +19,7 @@ from discover import (
 )
 
 MAX_PLAN = BLOB_LIMIT * 12
+DESTINATION_SCAN_LIMIT = 512
 LICENSES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
 PORTABLE = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?\Z", re.I)
@@ -145,6 +146,56 @@ def real_directory(path, create=False):
     return path
 
 
+
+def _literal_install_entry(parent, component):
+    """Bounded name-only preflight; do not read or stat colliding siblings."""
+    real_directory(parent)
+    matches = []
+    count = 0
+    with os.scandir(parent) as entries:
+        for count, entry in enumerate(entries, start=1):
+            if count > DESTINATION_SCAN_LIMIT:
+                raise InstallError("destination name inventory is incomplete")
+            if entry.name.casefold() == component.casefold():
+                matches.append(entry.name)
+    if matches not in ([], [component]):
+        raise InstallError("destination has a conflicting case-equivalent name")
+    try:
+        (parent / component).lstat()
+    except FileNotFoundError:
+        if matches:
+            raise InstallError("destination name inventory changed")
+        # Do not create a child our bounded inventory could not enumerate.
+        if count == DESTINATION_SCAN_LIMIT:
+            raise InstallError("destination name inventory is at capacity")
+        return False
+    if not matches:
+        raise InstallError("destination name inventory changed")
+    return True
+
+
+def _install_target(root, name, *, create=False):
+    """Use the shared literal ancestors and refuse any case-equivalent slot."""
+    parent = root
+    for component in (".agents", "skills"):
+        child = parent / component
+        if not _literal_install_entry(parent, component):
+            if not create:
+                # A verified absent ancestor cannot have an existing slot.
+                return root / ".agents" / "skills" / name
+            try:
+                child.mkdir()
+            except FileExistsError:
+                pass
+            if not _literal_install_entry(parent, component):
+                raise InstallError("destination name inventory changed")
+        real_directory(child)
+        parent = child
+    if _literal_install_entry(parent, name):
+        raise InstallError("skill already exists; nothing was overwritten")
+    return parent / name
+
+
 def project_root(project):
     root = real_directory(project)
     if root == root.parent or root == Path.home():
@@ -239,11 +290,13 @@ def apply(plan_file, expected_review_id, project, fetch=None):
     name = validate(plan)
     expected = {"SKILL.md": raw_text(plan["markdown"]),
                 plan["license_file"]: raw_text(plan["license_text"])}
+    # Refuse known path conflicts before contacting the source, then repeat
+    # after the re-fetch (which can take time) before creating directories.
+    _install_target(root, name)
     verified = (fetch or fetch_skill)(plan["repository"], plan["commit"], plan["path"])
     if verified != (plan["markdown"], plan["license_file"], plan["license_text"]):
         raise InstallError("reviewed bytes do not match the pinned source")
-    parent = real_directory(root / ".agents" / "skills", create=True)
-    target = parent / name
+    target = _install_target(root, name, create=True)
     try:
         target.mkdir()
     except FileExistsError:
