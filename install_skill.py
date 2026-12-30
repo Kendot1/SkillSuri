@@ -68,6 +68,56 @@ def git_id(raw, length):
     return hashlib.sha256(data).hexdigest()
 
 
+def _clear_description_rejection(desc):
+    """Negative-only guard for existing simple metadata; not a YAML parser."""
+    if "\n" in desc or "\r" in desc:
+        return None # Existing installer rejects block/multiline independently.
+    token=desc.strip(" \t")
+    if not token:
+        return None # Existing rules handle emptiness.
+    if token[0] in ("'", '"'):
+        quote=token[0]; i=1; decoded=[]; escape_seen=False; end=None
+        while i<len(token):
+            c=token[i]
+            if quote=="'" and c=="'" and i+1<len(token) and token[i+1]=="'":
+                decoded.append("'"); i+=2; continue
+            if quote=='"' and c=="\\":
+                escape_seen=True; i+=2; continue
+            if c==quote:
+                end=i; break
+            decoded.append(c); i+=1
+        if end is None:
+            return "unterminated_quoted_scalar"
+        suffix=token[end+1:]
+        # Only calculate semantic length when the scalar interpretation is
+        # unambiguous; unknown trailing syntax or escapes remain unchanged.
+        if suffix and not (not suffix.strip(" \t") or (suffix[0] in " \t" and suffix.lstrip(" \t").startswith("#"))):
+            return None
+        if escape_seen:
+            return None
+        if len(decoded)>1024:
+            return "known_string_over_length"
+        return None
+    # Plain scalar comments begin after separation whitespace. A colon inside
+    # a trailing comment is not part of the description and must stay allowed.
+    comment=re.search(r"(?<=[ \t])#",token)
+    value=(token[:comment.start()] if comment else token).rstrip(" \t")
+    # Only plain scalar cases where the existing recognizer admitted the value;
+    # do not label arbitrary leading YAML syntax as a parser result.
+    if not value or value[0] in "&*!{[>|%@`?,#":
+        return None
+    if re.search(r":(?=[ \t]|$)",value):
+        return "plain_colon_mapping_separator"
+    # Leading-zero forms are schema-dependent: e.g. 08 is a string in
+    # PyYAML's YAML 1.1-compatible resolver. Explicitly defer all multi-digit
+    # leading-zero forms instead of classifying them as definitely numeric.
+    if re.fullmatch(r"[+-]?(?:0|[1-9][0-9]*)",value):
+        return "plain_decimal_not_string"
+    if len(value)>1024:
+        return "known_string_over_length"
+    return None
+
+
 def check_markdown(raw, name):
     sha = git_id(raw, 40)
     blob = {"sha": sha, "encoding": "base64", "size": len(raw),
@@ -79,6 +129,12 @@ def check_markdown(raw, name):
               and all(re.fullmatch(r"(?:name|description): [^\r\n]+", line) for line in fields))
     if not simple or marker_name(blob, sha) != name or EXCLUDE.search(text):
         raise InstallError("only simple name/description metadata and supported Markdown scope are allowed")
+    # The discovery recognizer strips Unicode whitespace. Preserve the original
+    # simple description suffix so meaningful Unicode scalar text stays intact.
+    description = next(line[len("description: "):] for line in fields
+                       if line.startswith("description: "))
+    if _clear_description_rejection(description) is not None:
+        raise InstallError("description is not supported simple string metadata")
 
 
 
