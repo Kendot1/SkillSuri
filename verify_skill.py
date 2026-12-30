@@ -54,12 +54,34 @@ def _check_windows_drive(drive, drive_type):
         raise UnsafePath("choose paths on a local Windows drive")
 
 
+def _contains_parent_component(raw, *, windows):
+    # POSIX backslashes are literal filename characters; on Windows both
+    # slash styles are path separators. Check raw spelling before abspath.
+    components = re.split(r"[/\\]", raw) if windows else raw.split("/")
+    return ".." in components
+
+
+def _contains_disallowed_windows_component(tail):
+    # Check original spelling; Win32 abspath can strip trailing dots/spaces,
+    # notably turning a dot-only component into its parent. Exact "." retains
+    # the existing relative-path behavior; empty parts are separators.
+    return any(part not in ("", ".") and not _windows_component(part)
+               for part in re.split(r"[/\\]", tail))
+
+
 def _local_path(value):
+    raw = os.fspath(value)
+    # Lexical collapsing of link/.. can identify a different project or
+    # policy than the OS would traverse. Never erase an unchecked ancestor.
+    if isinstance(raw, str) and _contains_parent_component(raw, windows=os.name == "nt"):
+        raise UnsafePath("parent path components are not supported; choose an explicit local path")
     if os.name == "nt":
-        drive, tail = os.path.splitdrive(os.fspath(value))
+        drive, tail = os.path.splitdrive(raw)
         if drive and (not re.fullmatch(r"[A-Za-z]:", drive) or not tail.startswith(("\\", "/"))):
             raise UnsafePath("choose a regular local Windows path")
-    path = Path(os.path.abspath(value))
+        if _contains_disallowed_windows_component(tail):
+            raise UnsafePath("Windows devices, alternate streams and path aliases are not supported")
+    path = Path(os.path.abspath(raw))
     if os.name == "nt":
         _check_windows_drive(path.drive, _kernel32().GetDriveTypeW)
         if any(not _windows_component(part) for part in path.parts[1:]):
