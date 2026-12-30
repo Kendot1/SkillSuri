@@ -51,9 +51,35 @@ class RawParentPathTests(unittest.TestCase):
 
     def test_ordinary_relative_absolute_and_nonparent_names(self):
         self.assertEqual(self.approved, verifier._local_path(self.approved))
-        self.assertEqual(Path.cwd() / "fictional-child" / "...", verifier._local_path("fictional-child/..."))
+        if os.name == "nt":
+            with self.assertRaises(verifier.UnsafePath):
+                verifier._local_path("fictional-child/...")
+        else:
+            self.assertEqual(Path.cwd() / "fictional-child" / "...", verifier._local_path("fictional-child/..."))
+        self.assertEqual(Path.cwd() / "fictional-child" / "name..txt", verifier._local_path("fictional-child/name..txt"))
         self.assertEqual(Path.cwd() / "fictional-child", verifier._local_path("./fictional-child"))
         self.assertEqual("pass", self.check(self.approved)["status"])
+
+    def test_windows_raw_aliases_stop_before_abspath(self):
+        # Fake Windows selection on Linux is only a raw spelling/ordering test;
+        # native filesystem behavior is covered by the existing Windows CI.
+        with patch.object(verifier.os, "name", "nt"):
+            with patch.object(verifier.os.path, "abspath", side_effect=AssertionError("normalized raw Windows alias")):
+                for raw in ("ordinary/...", "ordinary/name.", "ordinary/name ",
+                            r"ordinary\...", r"ordinary\name.", r"ordinary\name ",
+                            "ordinary/CON", "ordinary/NUL.txt", "ordinary/file:stream",
+                            "ordinary/.." ):
+                    with self.subTest(raw=raw):
+                        with self.assertRaises(verifier.UnsafePath):
+                            verifier._local_path(raw)
+
+    def test_windows_raw_component_predicate_preserves_safe_names(self):
+        for raw in (r"\ordinary\name..txt", "ordinary/file..name", "./ordinary", "ordinary//child", "ordinary/.hidden"):
+            with self.subTest(raw=raw):
+                self.assertFalse(verifier._contains_disallowed_windows_component(raw))
+        for raw in (r"\ordinary\...", "ordinary/name.", "ordinary/name ", "ordinary/CON", "ordinary/file:stream"):
+            with self.subTest(raw=raw):
+                self.assertTrue(verifier._contains_disallowed_windows_component(raw))
 
     @unittest.skipUnless(os.name == "posix", "POSIX native link/parent path identity witness")
     def test_stable_symlink_parent_path_cannot_pass_wrong_project(self):

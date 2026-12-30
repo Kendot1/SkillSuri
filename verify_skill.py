@@ -61,6 +61,14 @@ def _contains_parent_component(raw, *, windows):
     return ".." in components
 
 
+def _contains_disallowed_windows_component(tail):
+    # Check original spelling; Win32 abspath can strip trailing dots/spaces,
+    # notably turning a dot-only component into its parent. Exact "." retains
+    # the existing relative-path behavior; empty parts are separators.
+    return any(part not in ("", ".") and not _windows_component(part)
+               for part in re.split(r"[/\\]", tail))
+
+
 def _local_path(value):
     raw = os.fspath(value)
     # Lexical collapsing of link/.. can identify a different project or
@@ -71,6 +79,8 @@ def _local_path(value):
         drive, tail = os.path.splitdrive(raw)
         if drive and (not re.fullmatch(r"[A-Za-z]:", drive) or not tail.startswith(("\\", "/"))):
             raise UnsafePath("choose a regular local Windows path")
+        if _contains_disallowed_windows_component(tail):
+            raise UnsafePath("Windows devices, alternate streams and path aliases are not supported")
     path = Path(os.path.abspath(raw))
     if os.name == "nt":
         _check_windows_drive(path.drive, _kernel32().GetDriveTypeW)
