@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Interactively select pinned public skill references. Does not copy or install skills."""
 
+import sys
+
+# A direct CLI run must not create bytecode beside the tool, even on cancel.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 import argparse
 from dataclasses import dataclass, field
 from datetime import date
@@ -8,7 +14,6 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 import tempfile
 from urllib.parse import quote
 

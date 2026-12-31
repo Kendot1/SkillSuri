@@ -1,5 +1,6 @@
 """Offline picker tests. All GitHub data is invented and handled in memory."""
 
+import ast
 import base64
 import hashlib
 import json
@@ -87,6 +88,30 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(self.run_picker(read=Mock(side_effect=EOFError)), 0)
         self.factory.assert_not_called()
         self.assertFalse(self.lock.exists())
+
+    def test_direct_cli_sets_bytecode_policy_before_imports(self):
+        # The no-child maintained suite checks ordering only. The separate
+        # guarded CLI regression exercises real cache creation with no -B.
+        module = ast.parse(Path(picker.__file__).read_text(encoding="utf-8"))
+        expected = ast.parse(
+            'import sys\n'
+            'if __name__ == "__main__":\n'
+            '    sys.dont_write_bytecode = True\n'
+            'import argparse\n'
+        ).body
+        self.assertIsNotNone(ast.get_docstring(module))
+        self.assertEqual(
+            [ast.dump(node, include_attributes=False) for node in module.body[1:4]],
+            [ast.dump(node, include_attributes=False) for node in expected],
+        )
+        writes = [
+            node for node in ast.walk(module)
+            if isinstance(node, ast.Attribute)
+            and node.attr == "dont_write_bytecode"
+            and isinstance(node.ctx, ast.Store)
+        ]
+        self.assertEqual(len(writes), 1)
+        self.assertIs(writes[0], module.body[2].body[0].targets[0])
 
     def test_selecting_field_then_cancelling_candidate_menu_never_auto_picks(self):
         numbered = tuple(discover.CATEGORIES).index("backend") + 1

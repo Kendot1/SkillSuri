@@ -64,3 +64,16 @@ jobs:
               raise SystemExit("No offline tests discovered")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           raise SystemExit(0 if result.wasSuccessful() else 1)
+
+      # Mandatory actual direct CLI regression on existing Linux rows.
+      # General maintained suite above still rejects all subprocesses.
+      - name: Run guarded direct picker cache regression
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/skillsuri-picker-cache.XXXXXX")"
+          trap 'rmdir -- "$scratch"' EXIT
+          python_bin="$(command -v python)"
+          env -i LC_ALL=C.UTF-8 TZ=UTC HOME=/nonexistent TMPDIR="$scratch" \
+            "$python_bin" -IB -S verification/picker_cli_cache_regression.py
